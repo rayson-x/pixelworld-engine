@@ -370,7 +370,7 @@ impl Ground {
 
     /// The sky on a column: sunshine warms what lies on top, rain wets it. Only where the sky sees the
     /// ground: what stands over a column takes its share. Returns the kilograms of rain that fell.
-    fn weather(&mut self, t: &Table, i: usize, sky: &Weather, dt: f32) -> f32 {
+    pub(crate) fn weather(&mut self, t: &Table, i: usize, sky: &Weather, dt: f32) -> f32 {
         let seen = self.open[i] * self.area() * dt;
         let (sun, rain) = (SUN * sky.sun * seen, RAIN * sky.rain * seen);
         if sun > 0.0 {

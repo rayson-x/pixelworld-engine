@@ -124,7 +124,7 @@ impl World {
     }
 
     /// `far`: metres of height that a square metre of distance from there is worth.
-    fn come_down(&mut self, amount: f32, [x, z]: [f32; 2], far: f32) {
+    pub(crate) fn come_down(&mut self, amount: f32, [x, z]: [f32; 2], far: f32) {
         self.nearby.refresh(&self.ground, &self.things);
         let g = &self.ground;
         let down = self.resistance();

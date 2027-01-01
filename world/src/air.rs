@@ -74,6 +74,8 @@ pub struct Air {
     /// The squares that have such a column.
     drawn: Vec<bool>,
     parcels: Vec<(usize, [f32; 3])>,
+    /// What went up out of it that is more than the breath of the land: clouds come of that.
+    pub(crate) plumes: crate::clouds::Plumes,
 }
 
 /// Two long waves over the ground, each slanting a little. Split into what goes by x and what goes by z, a row of numbers
@@ -132,6 +134,7 @@ impl Air {
             affected: Vec::new(),
             drawn: Vec::new(),
             parcels: Vec::new(),
+            plumes: Default::default(),
         }
     }
 
@@ -372,7 +375,7 @@ impl Air {
             for x in xs.clone().step_by(N) {
                 let i = z * self.w + x;
                 let (mut temp, mut vapor, mut smoke) = (self.temp[i], self.vapor[i], self.smoke[i]);
-                let over = temp - day_temp;
+                let (over, had) = (temp - day_temp, [temp, vapor, smoke]);
                 // When the plume cannot rise out of the layer only slow mixing remains.
                 let lift = if self.affected.is_empty() { 1.0 } else { (drawn_to(self.draft[i])[1] / UP).clamp(0.1, 4.0) };
                 // Hot air rises away fast; cool air just drifts back to the day's temperature.
@@ -386,6 +389,11 @@ impl Air {
                 }
                 vapor += (base - vapor) * mix;
                 gone_up += (before - vapor) * (N * N) as f32;
+                if over > HOT || had[1] > steams {
+                    let at = [x, z].map(|k| (k as f32 + 0.5 * N as f32) * self.cell);
+                    let [heat, water, soot] = [had[0] - temp, had[1] - vapor, had[2] - smoke].map(|gone| gone * (N * N) as f32);
+                    self.plumes.add(at, heat * AIR_CAP, water, soot);
+                }
                 for row in 0..N {
                     let j = i + row * self.w;
                     self.temp.row(j, N).fill(temp);

@@ -234,6 +234,7 @@ impl World {
         for w in &mut waves {
             if w.out == 0. {
                 self.events.push(Event { what: What::Blast, at: w.at.into(), size: w.kj * 0.001, stuff: w.stuff });
+                self.air.plumes.add([w.at.x, w.at.z], w.kj * (1. - MOVES), 0., 0.);
                 self.blast_litter(w.at, w.kj);
                 self.crater(w.at, w.kj, w.stuff);
             }
