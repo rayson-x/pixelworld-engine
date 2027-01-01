@@ -20,8 +20,13 @@ const HALF: f32 = 10.;
 const BED: f32 = 0.02;
 /// Columns that one stroke runs through at most.
 const LAKE: usize = 30_000;
-/// Below this much charge a patch finishes draining into the earth in this step.
+/// Below this much charge a patch has none after this step.
 const TRACE: f32 = 0.00001;
+/// Seconds in which what nothing leads it away from has a third of its charge left, in air that is fairly dry; in rain it is a
+/// seventh of that. And the air round a place holds off so much charge at the most: what is above that goes in so many seconds.
+const KEEPS: f32 = 2.;
+const HOLDS: f32 = 0.5;
+const SPITS: f32 = 0.7;
 /// Square metres of a thing that get as hot as a stroke, where that ran.
 pub(crate) const CHANNEL: f32 = 0.1;
 /// °C: past that the surface radiates whatever comes.
@@ -323,7 +328,6 @@ struct Node {
     charge: f32,
     pass: f32,
     heat: f32,
-    grounded: bool,
     carried: f32,
 }
 
@@ -342,9 +346,6 @@ impl Edge {
         // is WORK × charge² / (2 × capacity). Only its decrease can warm the contact.
         let after = gap - q * (a.site.capacity().recip() + b.site.capacity().recip());
         let lost = 0.5 * WORK * q * (gap + after);
-        let down = a.grounded || b.grounded;
-        nodes[self.a].grounded = down;
-        nodes[self.b].grounded = down;
         nodes[self.a].charge -= q;
         nodes[self.b].charge += q;
         nodes[self.a].carried += q.abs();
@@ -385,7 +386,6 @@ impl Current {
                 pass: p.spark(&w.table),
                 heat: 0.0,
                 carried: 0.,
-                grounded: matches!(site, Soil(_)),
             });
             *self.at(site, w.ground.soil.len()) = self.nodes.len() as u32;
             return Some(self.nodes.len() - 1);
@@ -451,10 +451,17 @@ impl Current {
                 q -= lost;
                 w.grounded += lost as f64;
             }
-            if q < TRACE && node.pass > 0.0 && node.grounded {
-                w.grounded += q as f64;
-                q = 0.0;
-            }
+            // What is charged gives it off to the air as well, the damper that is the sooner.
+            let over = match site {
+                Soil(i) | Cover(i) | Pool(i) => Some(i),
+                Body(id) => w.things.get(id).and_then(|th| w.ground.at(th.pos[0], th.pos[2])),
+            };
+            let damp = over.map_or(0.5, |i| w.air.damp(i).min(1.));
+            let goes = |secs: f32| -(-TICK / secs).exp_m1();
+            let above = (q - HOLDS).max(0.);
+            let gone = if q < TRACE { q } else { above * goes(SPITS) + (q - above) * goes(KEEPS * (1.15 - damp)) };
+            w.grounded += gone as f64;
+            q -= gone;
             // The better it conducts, the less of its share stays as heat in the skin.
             // The rest escapes in the discharge. A very hot surface radiates the excess.
             let p = site.place(w).unwrap();

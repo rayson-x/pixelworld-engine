@@ -102,10 +102,10 @@ impl World {
                 let depth = deep + ice;
                 // Less than nought: it has set, but it is no ice.
                 let frozen = if depth > 0. { ice / depth * if g.hardened(i) { -1. } else { 1. } } else { 0. };
-                // What lies on the ground in a blanket, or less than nought: on what stands over it.
-                let lies = g.drifted(t, i);
+                // What lies on the ground in a blanket, or less than nought: on what stands over it. Where there is both, the more.
+                let (lies, over) = (g.drifted(t, i), g.capped(t, i));
                 // What stands in the water lifts it, or is higher than it and has it lapping all round.
-                [depth + g.lifts(t, i), p.temp, frozen, if lies > 0. { lies } else { -g.capped(t, i) }]
+                [depth + g.lifts(t, i), p.temp, frozen, if lies >= over { lies } else { -over }]
             }),
             "soil" => each(over, put, |i| {
                 let (s, c) = (&g.soil[i], &g.cover[i]);

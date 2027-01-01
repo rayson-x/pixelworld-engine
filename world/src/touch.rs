@@ -353,6 +353,9 @@ impl World {
                     vents.push((th.id, boiled));
                 }
                 th.place.boiling = boiled > 0.;
+                if let Some(what) = th.sets(t) {
+                    events.push(Event { what, at: th.to_world([0., th.shape.half()[1], 0.]), size: th.place.stands(t), stuff: t.water });
+                }
             }
             if left.liquid > 0.0 {
                 // What melts off it high up falls.

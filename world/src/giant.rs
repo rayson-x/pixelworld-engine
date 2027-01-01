@@ -151,7 +151,8 @@ impl World {
         let (stuff, mass, soaked) = (th.place.stuff, th.mass(), self.table.get(th.place.stuff).soak * (th.place.mass + th.place.ash));
         let over = th.place.water - soaked;
         if over > 0. {
-            self.spill(th.pos, th.vel, over, th.place.temp);
+            let (vel, temp) = (th.vel, th.place.temp);
+            self.lets_out(id, vel, temp);
             if let Some(th) = self.things.get_mut(id) { th.place.water = soaked; }
         }
         self.events.push(Event { what: What::Shatter, at: at.into(), size: mass / BUCKET, stuff });

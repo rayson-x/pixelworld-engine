@@ -334,7 +334,7 @@ heat = -900
 under = 0
 into = "ice"
 keep = 1.0
-rate = 0.25
+rate = 40
 heat = 334
 
 [ice]

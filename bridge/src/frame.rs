@@ -322,11 +322,12 @@ fn shell(th: &Thing) -> i32 {
 }
 
 /// Where the water in a vessel stands and how it lies, for the row: `Thing::brim`, and on the last 2 more where the sky
-/// sees it, and 4 for each fifteenth of the thickest rain that falls into it. In steps too small to see: what lies still
-/// is not sent again.
+/// sees it, and 4 for each fifteenth of the thickest rain that falls into it; less than nought where it has set, -1 or, where
+/// the sky sees it, -3. In steps too small to see: what lies still is not sent again.
 fn brim(th: &Thing) -> [f32; 4] {
     let [level, x, z, stir] = th.brim();
     let by = |x: f32, n: f32| (x * n).round() / n;
+    if stir < 0. { return [by(level - th.origin[1], 2000.), by(x, 1000.), by(z, 1000.), if th.sky > 0. { -3. } else { -1. }]; }
     let falls = 2. * f32::from(u8::from(th.sky > 0.)) + 4. * (th.sway.pelt * 15.).round();
     [by(level - th.origin[1], 2000.), by(x, 1000.), by(z, 1000.), by(stir.min(0.98), 50.) + falls]
 }

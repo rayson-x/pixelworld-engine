@@ -1,10 +1,11 @@
 //! Water in a vessel is loose in it. Its surface lies across whatever pulls on it, however the vessel leans; move
 //! the vessel and it swings, as water does in a basin of that size; and what comes over the rim runs out there.
+//! Once it has set on top it stays as it lay, whichever way the vessel is turned.
 use crate::bodies::STEP;
 use crate::spray::{number, Spray};
-use crate::stuff::{StuffId, Table};
-use crate::things::{rotate, Shape, Thing};
-use crate::World;
+use crate::stuff::{Phase, StuffId, Table};
+use crate::things::{rotate, Shape, Spec, Thing, ThingId};
+use crate::{What, World};
 use rapier3d::math::Vector as V;
 
 /// The part of its speed a swing loses in a second, and the seconds a ruffled surface takes to calm down.
@@ -20,15 +21,19 @@ const GAP: f32 = 0.4;
 /// Kilograms that gather at the rim before they fall, and of one parcel of what pours over it.
 pub(crate) const DRIP: f32 = 0.12;
 const PARCEL: f32 = 2.;
+/// Of what stands in a vessel, the share that has to have set to hold it, and how thick it is where that is a block once the
+/// vessel has gone, metres.
+const SKIN: f32 = 0.01;
+const BLOCK: f32 = 0.03;
 
 /// How the water in a vessel lies.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Sway {
     /// Which way is up for it: its surface lies across this.
     pub up: V,
-    /// How fast that turns, radians per second.
+    /// How fast that turns, radians per second. Once it has set: which way was up for it then, in the vessel's own frame.
     pub turn: V,
-    /// How ruffled its surface is, 0..1.
+    /// How ruffled its surface is, 0..1. Less than nought: so much of it has set, down to -1.
     pub stir: f32,
     /// How thick drops fall into it, 0..1: 1 is the heaviest rain.
     pub pelt: f32,
@@ -100,20 +105,67 @@ impl Thing {
         V::from(self.turned_back(self.sway.up.into()))
     }
 
+    /// The part of what stands in it that has set.
+    pub fn iced(&self) -> f32 { (-self.sway.stir).max(0.) }
+
+    /// What stands in it follows the lines of its stuff: what it is past one pays for so much of it to set, or to melt again.
+    pub(crate) fn sets(&mut self, t: &Table) -> Option<What> {
+        let stands = self.place.stands(t);
+        let was = self.iced() * stands;
+        let line = t.get(t.water).lines.iter().find(|l| !l.over && l.heat > 0. && t.get(l.into).phase == Phase::Solid)?;
+        let cap = self.place.cap(t);
+        let kg = ((line.at - self.place.temp) * cap / line.heat).clamp(-was, stands - was);
+        if kg == 0. { return None; }
+        self.place.temp += kg * line.heat / cap;
+        let part = (was + kg) / stands.max(1e-6);
+        let up = self.water_up();
+        let s = &mut self.sway;
+        if part > if was > 0. { 1e-4 } else { SKIN } {
+            s.stir = -part.min(1.);
+            if was > 0. { return None; }
+            (s.turn, s.pelt) = (up, 0.);
+            return Some(What::Freeze);
+        }
+        if was <= 0. {
+            // Not enough of it to hold: it goes on as it was, as cold as it got.
+            self.place.temp -= kg * line.heat / cap;
+            return None;
+        }
+        (s.stir, s.turn) = (0., V::ZERO);
+        Some(What::Melt)
+    }
+
+    /// The block that what has set in it is: its stuff, its shape, where its middle is, and its kilograms. None where it is but
+    /// a skin.
+    fn block(&self, t: &Table) -> Option<(StuffId, Shape, [f32; 3], f32)> {
+        let line = t.get(t.water).lines.iter().find(|l| !l.over && l.heat > 0. && t.get(l.into).phase == Phase::Solid)?;
+        let (room, kg) = (Room::of(&self.shape), self.iced() * self.place.stands(t));
+        let [a, b] = room.half;
+        let flat = if room.round { std::f32::consts::PI * a * b } else { 4. * a * b };
+        let tall = kg / (t.get(line.into).density * flat);
+        if tall < BLOCK { return None; }
+        let half = [a, 0.5 * tall, b];
+        let shape = if room.round { Shape::Rod { r: a, half: half[1] } } else { Shape::Box { half } };
+        let top = room.floor + self.fill() * (room.full - room.floor);
+        Some((line.into, shape, self.to_world([0., (top - half[1]).max(room.floor + half[1]), 0.]), kg))
+    }
+
     /// Kilograms of water that stay in it, as it leans now and as the water in it swings.
     pub fn holds(&self) -> f32 {
+        if self.sway.stir < 0. { return self.vessel; }
         let (room, up) = (Room::of(&self.shape), self.water_up());
         if up.y > 0.01 { self.vessel * room.keeps(room.rise(up)) } else { 0. }
     }
 
     /// The surface of its water, in its own frame: how high it stands in the middle, how much it climbs for each metre
-    /// along x and along z, and how ruffled it is, 0..1.
+    /// along x and along z, and how ruffled it is, 0..1, or less than nought where it has set.
     pub fn brim(&self) -> [f32; 4] {
         let (room, mut up) = (Room::of(&self.shape), self.water_up());
         up.y = up.y.max(0.05);
         // What it cannot keep is on its way over the rim, and stands no higher than that.
         let rise = room.rise(up);
-        [room.floor + room.deep(self.fill().min(room.keeps(rise)), rise), -up.x / up.y, -up.z / up.y, self.sway.stir]
+        let keeps = if self.sway.stir < 0. { 1. } else { room.keeps(rise) };
+        [room.floor + room.deep(self.fill().min(keeps), rise), -up.x / up.y, -up.z / up.y, self.sway.stir]
     }
 
     /// Half the width of the room inside it, along x and along z.
@@ -123,6 +175,7 @@ impl Thing {
 
     /// Something fell into it.
     pub(crate) fn ruffle(&mut self, kg: f32) {
+        if self.sway.stir < 0. { return; }
         self.sway.stir = (self.sway.stir + 0.1 * kg).min(1.);
         self.sway.pelt = (self.sway.pelt + 0.5).min(1.);
     }
@@ -133,6 +186,10 @@ impl Thing {
         let deep = self.fill() * (room.full - room.floor);
         let s = &mut self.sway;
         let jolt = now - std::mem::replace(&mut s.went, now);
+        if s.stir < 0. {
+            s.up = V::from(rotate(rot, s.turn.into()));
+            return;
+        }
         s.stir = (s.stir + 0.3 * (jolt.length() - 0.2).max(0.) + 0.004 * s.turn.length()).min(1.) * (1. - STEP / CALMS);
         s.pelt *= 1. - 2. * STEP;
         if s.stir < 0.005 {
@@ -215,6 +272,27 @@ impl Thing {
 }
 
 impl World {
+    /// What stands in a vessel is without it from now on: what had set is a block in the shape of it, the rest runs out. It has
+    /// not felt the knock, and goes on so fast.
+    pub(crate) fn lets_out(&mut self, id: ThingId, vel: [f32; 3], temp: f32) {
+        let Some(th) = self.things.get(id) else { return };
+        let t = &self.table;
+        let (mut more, at, rot) = (th.place.stands(t), th.pos, th.rot);
+        if more <= 0. { return; }
+        let block = th.block(t);
+        if let Some(th) = self.things.get_mut(id) { (th.sway.stir, th.sway.turn) = (0., V::ZERO); }
+        if let Some((stuff, shape, pos, kg)) = block {
+            let spec = Spec { cast: Default::default(), stuff, shape, pos, rot, held: false, vessel: 0., water: 0., assembly: 0 };
+            let own = self.things.add(&self.table, &spec, temp);
+            if let Some(new) = self.things.get_mut(own) { (new.vel, new.place.mass, new.place.full) = (vel, kg, kg); }
+            self.things.born.push((own, own));
+            self.embody(own);
+            self.shaded = false;
+            more -= kg;
+        }
+        if more > 0. { self.spill(at, vel, more, temp); }
+    }
+
     /// One step of motion of the water in every vessel, after the vessels have moved.
     pub(crate) fn swing(&mut self) {
         let mut vessels = std::mem::take(&mut self.vessels);

@@ -1381,8 +1381,7 @@ impl World {
         self.events.push(Event { what: What::Shatter, at: pos, size: mass / crate::BUCKET, stuff: place.stuff });
         let soaked = place.water.min(self.table.get(place.stuff).soak * (place.mass + place.ash));
         if place.water > soaked {
-            // It has not felt the knock.
-            self.spill(pos, was, place.water - soaked, place.mixed(&self.table).temp);
+            self.lets_out(k.id, was, place.mixed(&self.table).temp);
             self.things.get_mut(k.id).unwrap().place.water = soaked;
         }
         if crumbles {

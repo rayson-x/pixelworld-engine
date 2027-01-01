@@ -6,6 +6,7 @@ use crate::bodies::Body;
 use crate::charge::Site;
 use crate::ground::{Layer, FILM};
 use crate::place::Place;
+use crate::stuff::{Phase, Table, NONE};
 use crate::things::{Thing, ThingId};
 use crate::{Event, Quantity, What, World};
 use rapier3d::math::Vector as V;
@@ -23,7 +24,8 @@ const SWIFTEST: f32 = 2000.;
 const RUSH: f32 = 25.;
 /// Kilojoules. Less motion than this is rest.
 const REST: f32 = 1e-5;
-/// Of the heat that liquid gets from a hand, the share that boils it away where it goes in, before the rest is warm.
+/// Of the heat that liquid gets from a hand, or gives it, the share that boils it away or sets it where the hand is,
+/// before the rest is warm or cold.
 const SEETHES: f32 = 0.5;
 /// Steps a hand held out for charge goes on waiting for a stroke from the sky, the share of it that it gets, and how much
 /// higher than it is the place it waits at counts for the stroke, metres.
@@ -270,6 +272,22 @@ fn cool(p: &mut Place, part: f32) {
     }
 }
 
+/// The same for a liquid: heat that is taken out faster than it comes up from below is what sets on top gives off.
+/// Returns the kilograms that set.
+fn skins(t: &Table, p: &mut Place, part: f32) -> f32 {
+    let s = t.get(p.stuff);
+    let line = s.lines.iter().find(|l| !l.over && l.heat > 0. && t.get(l.into).phase == Phase::Solid && (p.ash <= 0. || p.ash_of == l.into));
+    let (cap, was) = (p.cap(t), p.temp);
+    cool(p, part);
+    let Some(line) = line else { return 0. };
+    let kg = (SEETHES * (was - p.temp) * cap / ((was - line.at).max(0.) * s.heat + line.heat)).min(0.5 * p.mass);
+    p.mass -= kg;
+    p.ash += kg;
+    p.ash_of = line.into;
+    p.temp += kg * line.heat / cap;
+    kg
+}
+
 const LAYERS: [Layer; 3] = [Layer::Pool, Layer::Cover, Layer::Soil];
 
 fn layer(w: &World, at: Layer, i: usize) -> &Place {
@@ -288,10 +306,19 @@ fn chill(w: &mut World, r: &Reach, share: f32, most: f32) -> f32 {
     for (id, part) in things {
         if let Some(th) = w.things.get_mut(id) { cool(&mut th.place, part * share); }
     }
+    let (mut set, mut of) = (0., NONE);
     for i in cells {
         for at in LAYERS {
-            if warmth(w, layer(w, at, i)) > 0. { cool(&mut w.ground.layer_mut(at)[i], share); }
+            if warmth(w, layer(w, at, i)) <= 0. { continue; }
+            let p = &mut w.ground.layer_mut(at)[i];
+            if at != Layer::Pool { cool(p, share); continue; }
+            let new = p.ash <= 0.;
+            let kg = skins(&w.table, p, share);
+            if new && kg > 0. { (set, of) = (set + kg, p.stuff); }
         }
+    }
+    if set > 0. {
+        w.events.push(Event { what: What::Freeze, at: r.at.into(), size: set, stuff: of });
     }
     share * all
 }

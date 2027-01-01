@@ -333,8 +333,8 @@ impl World {
     fn pour_out(&mut self, id: ThingId) {
         let th = self.thing(id).unwrap();
         let soaked = self.table.get(th.place.stuff).soak * (th.place.mass + th.place.ash);
-        let (more, at, vel, temp) = (th.place.water - soaked, th.pos, th.vel, th.place.mixed(&self.table).temp);
-        if more > 0. { self.spill(at, vel, more, temp); }
+        let (vel, temp) = (th.vel, th.place.mixed(&self.table).temp);
+        self.lets_out(id, vel, temp);
         let th = self.things.get_mut(id).unwrap();
         th.place.water = th.place.water.min(soaked);
         (th.place.vessel, th.vessel) = (0., 0.);

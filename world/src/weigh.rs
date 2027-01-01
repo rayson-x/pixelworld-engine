@@ -43,6 +43,8 @@ const HASTE: f64 = 0.1;
 const TURN: u64 = 10;
 /// What comes on a hold at once pulls at it so many times as hard as what lies on it.
 const SUDDEN: f32 = 2.;
+/// What heat has softened gives slowly long before it tears: under a load so many times less.
+const CREEPS: f32 = 2.;
 /// Metres round its middle over which what lies on something large presses on it.
 const LIES: f32 = 0.3;
 /// What is one piece of material is one body, unless it is narrower somewhere than this share of what it is on either side:
@@ -239,10 +241,18 @@ const AGAIN: f32 = 1.03;
 /// not worked out.
 const STIFF: f32 = 2.;
 
-/// What can break through under its load before its holds let go: what is large, and whatever something broke out of.
+/// What can break through under its load before its holds let go: what is large, whatever something broke out of, and what
+/// heat has made so soft that it may not carry itself and what lies on it from one hold to the next.
 fn large(parts: &[ThingId], things: &Things, t: &Table) -> bool {
     let th = things.get(parts[0]).unwrap();
     crushes(th, t) && (parts.len() > 1 || (th.place.mass + th.place.ash) >= STIFF * t.get(th.place.stuff).density)
+        || parts.iter().any(|&id| limp(things.get(id).unwrap(), t))
+}
+
+/// Whether heat has softened what folds rather than breaks.
+fn limp(th: &Thing, t: &Table) -> bool {
+    let s = t.get(th.place.stuff);
+    th.firm < 1. && s.tough <= 0. && s.hangs > 0. && !th.spent && th.cells.is_none()
 }
 
 impl Held {
@@ -1113,7 +1123,8 @@ impl Holds {
             } else if back {
                 *reserve = reserve.max(share * AGAIN);
             }
-            let near = share / *reserve * if shaken(l.body) { SUDDEN } else { 1. };
+            let soft = ids.iter().any(|&id| limp(things.get(id).unwrap(), t));
+            let near = share / *reserve * if shaken(l.body) { SUDDEN } else if soft { CREEPS } else { 1. };
             for &id in ids {
                 self.strain[id as usize] = self.strain[id as usize].max(near.min(9.));
             }

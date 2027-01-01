@@ -77,7 +77,7 @@ impl World {
         if !self.low_down(th) && self.airy() { return self.mill(id); }
         let (place, pos, mass) = (th.place, V::from(th.pos), th.mass());
         let soaked = place.water.min(self.table.get(place.stuff).soak * (place.mass + place.ash));
-        if place.water > soaked { self.spill(pos.into(), [0.; 3], place.water - soaked, place.mixed(&self.table).temp); }
+        if place.water > soaked { self.lets_out(id, [0.; 3], place.mixed(&self.table).temp); }
         self.events.push(Event { what: What::Shatter, at: pos.into(), size: mass / BUCKET, stuff: place.stuff });
         let foot = self.thing(id).unwrap().foot().max(self.solid(self.thing(id).unwrap()) / ROLLED);
         self.end(id);

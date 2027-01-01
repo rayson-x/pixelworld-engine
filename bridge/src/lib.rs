@@ -1433,6 +1433,7 @@ impl World {
         d.set("charge", p.charge.min(1.0));
         d.set("pole", th.pole());
         d.set("fill", th.fill());
+        d.set("iced", th.iced());
         d.set("strain", at(&sim.holds.strain));
         d.set("load", at(&sim.holds.load));
         d.set("whole_id", self.numbers.whole(own));
