@@ -1,4 +1,4 @@
-//! What is to be heard, for whoever plays it (game/sound/sound.gd). What happens in the world is gathered here, much at
+//! What is to be heard, for whoever plays it. What happens in the world is gathered here, much at
 //! once into one large sound with the small ones after it; each is made by what it is made of (`voice.rs`), and arrives
 //! after as long as sound takes to come from there.
 use std::collections::HashMap;

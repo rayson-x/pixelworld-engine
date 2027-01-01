@@ -1,13 +1,13 @@
 //! What a session of play leaves behind, so that nobody has to describe it afterwards: every call that changed the
 //! world and after which step of motion, what each step cost and where that went, what the rules say of what they did,
 //! what each picture cost and where the eye was. The same calls after the same steps make the same world again:
-//! `hand/again.gd` does that, `hand/trace.py` tells what was slow and what was being done.
+//! played back, they show again what was slow and what was being done.
 //!
 //! A line each: its kind, milliseconds since the beginning, steps of motion done, and then
 //!   t  words: the machine, a mark, an error, the end
 //!   c  a call: its name, its arguments as Godot packs them, the same to read
 //!   s  a frame of physics, in the order of `World::trace_step`
-//!   f  a picture, in the order of `trace.gd`
+//!   f  a picture, in the order in which it is handed over
 //!   d  what a rule says: its part of the work, its words
 //!   x  what each piece of work in the frame took: part.name times microseconds how-many, and the next
 use godot::classes::Marshalls;

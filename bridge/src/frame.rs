@@ -1,7 +1,7 @@
 //! The frame packet: everything the picture needs to know about things, in a handful of buffers it takes once a
 //! frame. A row for each thing (how it is), a store of shapes (what they look like, in runs of 32
 //! triangles), and for each way of drawing one list of runs to draw, each with the pose of its thing.
-//! WORLD.md §6 has the layout; `game/draw/` is its only reader.
+//! WORLD.md §6 has the layout; whoever draws the world reads it there.
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
@@ -1175,7 +1175,7 @@ impl Frame {
             }
         }
         self.chips = sim.spray.len();
-        // A body of water in the air is the water's to draw (view/water.gd). Of any other liquid each parcel is a drop;
+        // A body of water in the air is the water's to draw. Of any other liquid each parcel is a drop;
         // water that drips or runs over an edge is a string of them, the more of it the thicker.
         let ours: Vec<&world::Spray> = sim.spray.iter().filter(|s| s.stuff != sim.table.water || s.drips(&sim.table)).collect();
         let each = (LUMPS_ALL / ours.len().max(1)).clamp(1, LUMPS.len());
