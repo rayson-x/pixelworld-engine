@@ -91,11 +91,12 @@ impl Ground {
         let liquid = t.get(p.stuff).phase == Phase::Liquid;
         // What is lighter than the pool swims on it.
         let open = if liquid { t.get(p.stuff).density < t.get(self.pool[i].stuff).density } else { deep < DROWN };
+        let airy = open && !(liquid && self.melts.airless(i));
         let on = if liquid { self.pool.quiet(i) } else { self.cover.quiet(i) };
         share_heat(t, &mut p, on, if open && liquid { crate::melts::APART * area } else { area }, dt);
         if p.stuff == t.water { sinks(t, area, &mut p, self.soil.quiet(i), dt); }
         if open { air.exchange(t, &mut p, i, 1., dt, air.speed_at(i), 0.); }
-        let left = surface_turn(t, &mut p, open, dt);
+        let left = surface_turn(t, &mut p, airy, dt);
         air.take(i, &left);
         if left.vapor > 0. { self.melts.steams.push((i, left.vapor)); }
         let mut at = self.center(i);

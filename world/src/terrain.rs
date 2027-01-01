@@ -577,6 +577,7 @@ impl Ground {
                 soil.add_heat(t, lost * old);
             }
         }
+        self.covers(t, i, stuff, dy);
         self.rise(i, dy);
         let top = self.land.beds[&i].last().map_or(stuff, |b| b.stuff);
         self.skin(t, i);

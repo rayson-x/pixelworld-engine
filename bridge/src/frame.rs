@@ -529,7 +529,8 @@ impl Frame {
             t[12 + a] = at[a];
             t[20 + a] = home.map_or_else(|| row.pose[a * 4 + 3] - (0..3).map(|k| row.pose[a * 4 + k] * at[k]).sum::<f32>(), |h| h[a]);
         }
-        t[23] = row.mother.as_ref().is_some_and(|m| m.bed.is_some()) as u8 as f32;
+        // What it is cut from: 1 the ground, -1 what had melted and set where it had run to.
+        t[23] = if th.cells.as_ref().is_some_and(|c| c.is_cast()) { -1. } else { row.mother.as_ref().is_some_and(|m| m.bed.is_some()) as u8 as f32 };
         t[11] = th.place.stuff as f32;
         if th.vessel > 0. {
             t[28..32].copy_from_slice(&brim(th));

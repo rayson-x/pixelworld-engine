@@ -322,7 +322,8 @@ impl World {
             // Rules 3 and 4: its own lines.
             let was = th.place.stuff;
             outside -= th.place.temp;
-            let left = turn(t, &mut th.place, sunk < 0.9, dt * fresh);
+            let left = turn(t, &mut th.place, sunk < 0.9 && th.covered < crate::melts::COVERED, dt * fresh);
+            th.covered *= crate::math::exp(-dt / crate::melts::SLIDES);
             // Cold that comes on its hot outside at once, water most of all, draws that together while the rest stays as
             // wide as it was: what cannot bend cracks. How many degrees it stands is the one thing its row says.
             th.chill += (outside.max(0.) + left.chill) * (AT_ONCE / dt).min(1.);
@@ -708,8 +709,9 @@ impl World {
                     continue;
                 }
                 if let Some(i) = self.ground.at(cx, cz) {
-                    let depth = if q == Quantity::Charge { self.ground.depth(&self.table, i) } else { 0.0 };
-                    if falls || (self.ground.height[i] - at[1]).abs() <= r + 0.75 + depth {
+                    // What is liquid there reaches from its bed to its top.
+                    let over = at[1] - self.ground.height[i];
+                    if falls || (over - over.clamp(0., self.ground.depth(&self.table, i))).abs() <= r + 0.75 {
                         count += 1;
                         if let Some(run) = cells.last_mut().filter(|run| run.end == i) {
                             run.end += 1;
