@@ -239,7 +239,7 @@ impl World {
             let (limit, most, hard) = (self.limit(th), self.cracks(th), self.cushioned(th, None, k.closing, k.dir, th.low(), k.speed));
             let before = 0.0005 * m * incoming.length_squared();
             let after = 0.0005 * m * v.length_squared();
-            let ground = (self.dent(&k) * 0.001).min(before - after);
+            let ground = (self.breaks_in(&k).unwrap_or_else(|| self.dent(&k)) * 0.001).min(before - after);
             let cost = if hard > limit { 0.0005 * m * crate::math::square(hard.min(most)) } else { 0. };
             let left = (before - after - ground).max(0.);
             let rest = (left - cost).max(0.);

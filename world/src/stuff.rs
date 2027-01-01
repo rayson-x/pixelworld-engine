@@ -176,6 +176,10 @@ pub struct Stuff {
     /// Fire leaves it: something turns into it by burning (char, ash). Read off the lines, not written
     /// in the table.
     pub burnt: bool,
+    /// The plant this plant turns into once it is past a line: what it withers to. Read off the lines as well, and so is
+    /// that this is what some plant withers to.
+    pub withers: StuffId,
+    pub withered: bool,
 }
 
 #[derive(Clone, PartialEq)]
@@ -249,6 +253,8 @@ impl Table {
             draw: String::new(),
             lines: Vec::new(),
             burnt: false,
+            withers: NONE,
+            withered: false,
         };
         let mut rows = vec![nothing];
         for (name, value) in &doc {
@@ -323,11 +329,19 @@ impl Table {
                 draw: row.draw,
                 lines,
                 burnt: false,
+                withers: NONE,
+                withered: false,
             });
         }
         let left: Vec<StuffId> = rows.iter().flat_map(|s| s.lines.iter().filter(|l| l.over && l.heat > 0.0).map(|l| l.into)).collect();
         for id in left {
             rows[id as usize].burnt = true;
+        }
+        for k in 1..rows.len() {
+            let dead = rows[k].lines.iter().map(|l| l.into).find(|&d| rows[k].phase == Phase::Plant && rows[d as usize].phase == Phase::Plant);
+            let Some(dead) = dead else { continue };
+            rows[k].withers = dead;
+            rows[dead as usize].withered = true;
         }
         let water = id_of("water")?;
         Ok(Table { rows, water })

@@ -49,8 +49,11 @@ impl Thing {
     /// How hard it burns, or what is on it, 0..1.
     pub fn blazes(&self) -> f32 { self.place.burn.max(self.coat.as_ref().map_or(0., |c| c.burn)) }
 
+    /// How much of it that covers, 0..1.
+    pub(crate) fn coated(&self) -> f32 { self.coat.as_ref().map_or(0., |c| (c.mass / (CLINGS * c.area)).min(1.)) }
+
     /// How wet it looks, 0..1: with water, or with what clings to it.
     pub fn shines(&self, t: &Table) -> f32 {
-        self.place.wet(t).min(1.).max(self.coat.as_ref().map_or(0., |c| (c.mass / (CLINGS * c.area)).min(1.)))
+        self.place.wet(t).min(1.).max(self.coated())
     }
 }
