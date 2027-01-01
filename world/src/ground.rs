@@ -352,10 +352,16 @@ impl Ground {
 
     /// Kilojoules given to a column. What lies on top takes what it can, and the rest goes on into what is under that.
     pub(crate) fn warm(&mut self, t: &Table, i: usize, mut kj: f32) {
+        let area = self.area();
+        // A liquid that burns catches on its very outside, as what is solid does.
+        let heats = |p: &mut Place, kj: f32| match t.get(p.stuff).phase == Phase::Liquid && crate::place::burns(t, p.stuff) {
+            true => p.heat_patch(t, kj, area),
+            false => p.add_heat(t, kj),
+        };
         if self.drift.lies(i) { kj = self.drift_warm(t, i, kj); }
         if let Some(film) = self.top_film(t, i) {
             let takes = film.takes(t, kj);
-            film.add_heat(t, takes);
+            heats(film, takes);
             kj -= takes;
         }
         let pool = self.depth(t, i) > SHELTER || self.ice(i) > 0.;
@@ -363,7 +369,7 @@ impl Ground {
             if !there || kj == 0. { continue; }
             let p = &mut self.layer_mut(layer)[i];
             let takes = p.takes(t, kj);
-            p.add_heat(t, takes);
+            heats(p, takes);
             kj -= takes;
         }
     }
@@ -631,6 +637,7 @@ impl Ground {
             }
 
             if !self.pool[i].is_empty() {
+                let airy = !self.melts.airless(i);
                 let (pool, soil, cover) = (self.pool.quiet(i), self.soil.quiet(i), self.cover.quiet(i));
                 share_heat(t, pool, soil, area, dt);
                 if !cover.is_empty() {
@@ -648,7 +655,7 @@ impl Ground {
                 }
                 air.exchange(t, pool, i, 1.0, dt, wind, 0.);
                 let was = pool.stuff;
-                let left = surface_turn(t, pool, true, dt);
+                let left = surface_turn(t, pool, airy, dt);
                 if left.vapor > 0. && !pool.boiling {
                     events.push(Event { what: What::Boil, at, size: left.vapor, stuff: was });
                 }
@@ -656,6 +663,7 @@ impl Ground {
                 air.take(i, &left);
                 if left.vapor > 0. { self.melts.steams.push((i, left.vapor)); }
                 glow += pool.burn;
+                if pool.burn > 0. && t.get(was).phase == Phase::Liquid { self.melts.alight.insert(i); }
                 flames.extend(Flame::over(pool, at, left.flame));
                 self.pool_events(t, i, was, &left, at, events);
             }
@@ -710,9 +718,9 @@ impl Ground {
         }
     }
 
-    /// What a flame meets first on a cell, and what shines on it.
+    /// What a flame meets first on a cell, and what shines on it. A liquid that burns takes it however thin it lies.
     pub(crate) fn outer(&self, t: &Table, i: usize) -> Layer {
-        if self.depth(t, i) > DROWN || self.ice(i) > 0. {
+        if self.depth(t, i) > DROWN || self.ice(i) > 0. || self.pool[i].mass > 0. && crate::place::burns(t, self.pool[i].stuff) {
             Layer::Pool
         } else if !self.cover[i].is_empty() {
             Layer::Cover
@@ -737,6 +745,12 @@ impl Ground {
         }
     }
 
+    /// What lies outermost on a column, under what swims on that.
+    pub(crate) fn outside_of(&mut self, t: &Table, i: usize) -> &mut Place {
+        let layer = self.outer(t, i);
+        &mut self.layer_mut(layer)[i]
+    }
+
     /// A flame heats what lies on top of every cell it reaches.
     pub fn lick(&mut self, t: &Table, flame: &Flame, wind: (f32, f32), dt: f32) {
         let r = flame.width() + 0.4 * (wind.0.abs() + wind.1.abs()).min(8.0) * 0.12 + self.cell;
@@ -759,9 +773,7 @@ impl Ground {
                     bathe(t, film, flame.temp, most, most * flame.area, dt);
                     continue;
                 }
-                let layer = self.outer(t, i);
-                let top = &mut self.layer_mut(layer)[i];
-                bathe(t, top, flame.temp, most, most * flame.area, dt);
+                bathe(t, self.outside_of(t, i), flame.temp, most, most * flame.area, dt);
             }
         }
     }

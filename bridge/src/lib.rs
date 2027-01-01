@@ -1716,6 +1716,7 @@ impl World {
         d.set("pool_depth", g.depth(t, i));
         d.set("ice_depth", g.ice(i));
         d.set("pool_temp", g.pool[i].temp);
+        d.set("blaze", g.blazes(i));
         let (x, z) = g.flow(t, i);
         d.set("flow", Vector3::new(x, 0., z));
         d.set("air_temp", sim.air.temp[i]);
