@@ -107,6 +107,8 @@ struct Row {
     raw: Option<String>,
     flakes: Option<String>,
     packs: Option<f32>,
+    #[serde(default)]
+    feeds: f32,
     color: [f32; 3],
     #[serde(default)]
     draw: String,
@@ -162,6 +164,8 @@ pub struct Stuff {
     pub flakes: StuffId,
     /// How many times closer it can be pressed together. Over 1 it lies in a soft blanket (`drift`).
     pub packs: f32,
+    /// Kilograms of a plant that come up in no time for one of it washed into the soil.
+    pub feeds: f32,
     pub color: [f32; 3],
     /// What it looks like where it is broken, for the picture. No rule asks for it.
     pub draw: String,
@@ -236,6 +240,7 @@ impl Table {
             raw: NONE,
             flakes: NONE,
             packs: 1.,
+            feeds: 0.,
             color: [0.0; 3],
             draw: String::new(),
             lines: Vec::new(),
@@ -308,6 +313,7 @@ impl Table {
                 raw: row.raw.as_deref().map_or(Ok(NONE), id_of)?,
                 flakes: row.flakes.as_deref().map_or(Ok(NONE), id_of)?,
                 packs: row.packs.unwrap_or(1.).max(1.),
+                feeds: row.feeds.max(0.),
                 color: row.color,
                 draw: row.draw,
                 lines,
