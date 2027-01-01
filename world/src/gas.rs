@@ -28,8 +28,10 @@ const MIXES: f32 = 0.02;
 const SPREADS: f32 = 0.2;
 /// A heavy gas lying no thicker than this part of a cube stays where it is.
 const CLINGS: f32 = 0.16;
-/// Of what goes up in the open so much is gone in a second, and so much of the heat there and under a roof.
+/// Of what goes up in the open so much is gone in a second, and so many times as much more where there is nothing but that:
+/// the thicker it is the faster it goes and the more air it takes in. And so much of the heat there and under a roof.
 const THINS: f32 = 0.3;
+const TAKES_IN: f32 = 3.;
 const COOLS: f32 = 1.2;
 const LEAKS: f32 = 0.03;
 /// Less of a cube filled than this, and no more degrees over the day than that, is just air.
@@ -347,8 +349,10 @@ impl Gas {
                 let much = kg * part;
                 let lean = 1. - 1. / (self.per[j] * VOLUME * hot * AIR);
                 let on = usize::from(lean < 0.);
-                let fast = (2. * 9.81 * SIDE * lean.abs()).sqrt() * if c.sky && lean > 0. { 1.5 } else { 1. };
-                let room = ((1. - filled(on)).max(0.) / much.max(1e-6)).min(1.);
+                // In the open what is over it is on its way up too, and out of its way.
+                let goes_up = c.sky && lean > 0.;
+                let fast = (2. * 9.81 * SIDE * lean.abs()).sqrt() * if goes_up { 1.5 + full[k].min(1.) } else { 1. };
+                let room = if goes_up { 1. } else { ((1. - filled(on)).max(0.) / much.max(1e-6)).min(1.) };
                 goes[on][j] += kg * (fast * dt / SIDE).min(0.5) * c.open[on] * room;
                 let blown = &blown[usize::from(lean < 0.)];
                 for way in 0..2 { goes[way][j] += kg * blown[way] * c.open[way]; }
@@ -801,8 +805,9 @@ impl World {
                 self.air.plumes.add([mid.x, mid.z], c.has[KINDS] * COOLS * dt, 0., 0.);
                 // Rain takes some of it down, the wind some of what lies there along.
                 let rain = (fell + if local { self.clouds.wets(mid.x, mid.z) } else { 0. }).min(2.);
+                let thins = THINS * (1. + TAKES_IN * self.gas.fills(&c).min(1.));
                 for j in 0..kinds.len() {
-                    let gone = c.has[j] * (if light(j) { THINS } else { frays } * dt);
+                    let gone = c.has[j] * (if light(j) { thins } else { frays } * dt);
                     let washed = if Some(j) == steam { 0. } else { (c.has[j] - gone) * (WASHES * rain * dt) };
                     c.has[j] -= gone + washed;
                     if light(j) && Some(j) != steam { self.air.plumes.soot(gone); }
