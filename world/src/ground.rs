@@ -41,8 +41,12 @@ const DRINK: f32 = 40.0;
 const WILT: f32 = 160.0;
 /// How wet soil has to be for what grows in it to be as green as it gets.
 const LUSH: f32 = 0.5;
-/// Kilograms of what a fire left, or of what was torn, that wash into a square metre of wet soil in a second.
+/// Kilograms of what a fire left, or of what was torn, that wash into a square metre of wet soil in a second: where it is
+/// just damp enough for that, and so many times as much where it is soaked.
 pub(crate) const WASHES: f32 = 0.01;
+const SOAKS_IN: f32 = 5.;
+/// How many times as fast a plant grows on what was washed in that feeds it.
+const FED: f32 = 6.;
 /// Kilograms of ash on a square metre that make it look fully burnt.
 const BLACK: f32 = 0.03;
 /// Columns per side of an initially uniform patch sharing one weather sample.
@@ -376,7 +380,7 @@ impl Ground {
 
     /// The sky on a column: sunshine warms what lies on top, rain wets it. Only where the sky sees the
     /// ground: what stands over a column takes its share. Returns the kilograms of rain that fell.
-    fn weather(&mut self, t: &Table, i: usize, sky: &Weather, dt: f32) -> f32 {
+    pub(crate) fn weather(&mut self, t: &Table, i: usize, sky: &Weather, dt: f32) -> f32 {
         let seen = self.open[i] * self.area() * dt;
         let (sun, rain) = (SUN * sky.sun * seen, RAIN * sky.rain * seen);
         if sun > 0.0 {
@@ -798,8 +802,11 @@ impl Ground {
             let warm = (4.0..40.0).contains(&self.soil[i].temp);
             let c = self.cover.quiet(i);
             let washes = |stuff: StuffId| damp > 0.3 && (t.get(stuff).burnt || stuff == t.get(plant).torn);
-            // Through what lies there no thicker than dust it comes up all the same.
-            let thin = !c.is_empty() && c.stuff != plant && !washes(c.stuff) && c.burn <= 0.
+            let wash = washes_in(damp) * area * dt;
+            // Through what lies there no thicker than dust it comes up all the same, and through ash as soon as the soil
+            // has some of it, unless that is where it burnt itself.
+            let fed = self.soil[i].ash > 0. && t.get(c.stuff).feeds > 0. && c.left() > 0.5;
+            let thin = !c.is_empty() && c.stuff != plant && (fed || !washes(c.stuff)) && c.burn <= 0.
                 && c.mass + c.ash < crate::aside::THIN * area * t.get(c.stuff).density;
             if c.is_empty() || thin {
                 if damp > 0.3 && warm {
@@ -816,11 +823,22 @@ impl Ground {
                 }
             } else if c.stuff == plant {
                 // What fire left of it before washes away under it as it does where nothing grows.
-                if c.ash > 0. && washes(c.ash_of) { c.ash -= (WASHES * area * dt).min(c.ash); }
+                if c.ash > 0. && washes(c.ash_of) {
+                    let kg = wash.min(c.ash);
+                    c.ash -= kg;
+                    self.soil.quiet(i).takes_in(t, c.ash_of, kg);
+                }
                 if damp > 0.15 && warm && sun > 0.05 && c.mass < c.full && c.burn <= 0.0 {
-                    let kg = (GROW * c.full * damp.min(1.0) * dt).min(c.full - c.mass);
-                    c.mass += kg;
                     let soil = self.soil.quiet(i);
+                    let feeds = t.get(soil.ash_of).feeds;
+                    let fast = if soil.ash * feeds > 0. { FED } else { 1. };
+                    let kg = (fast * GROW * c.full * damp.min(1.0) * dt).min(c.full - c.mass);
+                    c.mass += kg;
+                    // What feeds it is used up by that.
+                    if fast > 1. {
+                        soil.ash -= (kg / feeds).min(soil.ash);
+                        if soil.ash < 1e-5 { (soil.ash, soil.ash_of) = (0., NONE); }
+                    }
                     let sap = kg.min(soil.water).min((c.water_room(t) - c.water).max(0.));
                     c.water += sap;
                     soil.water -= sap;
@@ -828,7 +846,9 @@ impl Ground {
             } else if washes(c.stuff) {
                 // What is left of a fire, or of what grew here and was torn, washes into wet soil; then
                 // the soil can grow again. What else lies there stays, as itself, and so does the water.
-                c.loses((WASHES * area * dt).min(c.mass));
+                let kg = wash.min(c.mass);
+                c.loses(kg);
+                self.soil.quiet(i).takes_in(t, c.stuff, kg);
                 if c.mass <= 1e-5 {
                     let (water, temp) = (c.water, c.temp);
                     self.soil[i].charge += c.charge;
@@ -908,6 +928,20 @@ pub(crate) fn surface_turn(t: &Table, p: &mut Place, air: bool, dt: f32) -> Left
         Left::default()
     } else {
         turn(t, p, air, dt)
+    }
+}
+
+/// Kilograms of what fire left that soil so wet takes from a square metre in a second.
+pub(crate) fn washes_in(damp: f32) -> f32 {
+    WASHES * (1. + (SOAKS_IN - 1.) * ((damp - 0.3) / 0.7).clamp(0., 1.))
+}
+
+impl Place {
+    /// What was washed into the soil is kept in it as long as it feeds what grows there.
+    pub(crate) fn takes_in(&mut self, t: &Table, stuff: StuffId, kg: f32) {
+        if kg <= 0. || t.get(stuff).feeds <= 0. || self.ash > 0. && self.ash_of != stuff { return; }
+        self.ash += kg;
+        self.ash_of = stuff;
     }
 }
 

@@ -138,7 +138,7 @@ impl World {
     pub fn dusty(&self, at: [f32; 3]) -> f32 {
         let (g, t) = (&self.ground, &self.table);
         let Some(i) = g.at(at[0], at[2]) else { return 1. };
-        let rain = if at[1] + 0.5 > self.shades.over(g, at) { self.sky.rain } else { 0. };
+        let rain = if at[1] + 0.5 > self.shades.over(g, at) { (self.sky.rain + self.clouds.wets(at[0], at[2])).min(1.) } else { 0. };
         let near = |p: &&Spray| p.stuff == t.water && V::from(p.at).distance_squared(at.into()) < 2.;
         let flies = self.spray.iter().filter(near).map(|p| p.kg).sum::<f32>();
         let lies = g.depth(t, i) / FILM.max(5e-4);

@@ -4,7 +4,7 @@
 //! under it: down the slope, along with the stream, and into ground that drinks it.
 
 use crate::air::Air;
-use crate::ground::{sinks, surface_turn, Ground, DROWN, SOIL_DEPTH, WASHES};
+use crate::ground::{sinks, surface_turn, washes_in, Ground, DROWN, SOIL_DEPTH};
 use crate::place::{share_heat, Flame, Place};
 use crate::stuff::{Phase, StuffId, Table, NONE};
 use crate::terrain::grain;
@@ -106,7 +106,12 @@ impl Ground {
         if left.out { events.push(Event { what: if left.doused { What::Quench } else { What::Burnout }, at, size: p.mass, stuff: was }); }
         if left.liquid > 0. { self.pour(t, i, left.liquid_of, left.liquid, p.temp); }
         for f in left.fallen(area, p.temp) { self.heap(t, i, &f); }
-        if p.stuff != NONE && t.get(p.stuff).burnt && self.soil[i].wet(t) > 0.3 { p.mass -= (WASHES * area * dt).min(p.mass); }
+        let damp = self.soil[i].wet(t);
+        if p.stuff != NONE && t.get(p.stuff).burnt && damp > 0.3 {
+            let kg = (washes_in(damp) * area * dt).min(p.mass);
+            p.mass -= kg;
+            self.soil.quiet(i).takes_in(t, p.stuff, kg);
+        }
         if liquid && p.stuff == was { self.runs(t, i, &mut p, dt); }
         if p.stuff == NONE || p.mass + p.ash <= 1e-5 {
             self.soil.quiet(i).charge += p.charge;
