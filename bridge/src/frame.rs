@@ -392,10 +392,11 @@ fn read(sim: &World, kinds: &[Kind], th: &Thing, row: &mut Row) -> bool {
 fn read_values(sim: &World, kinds: &[Kind], th: &Thing, texels: &mut [f32; ROW * 4], fill: &mut f32) -> bool {
     let p = &th.place;
     let left = p.left();
-    let fierce = if kinds[p.stuff as usize] == Kind::Char { 0. } else { p.burn };
+    let blaze = th.blazes();
+    let fierce = if kinds[p.stuff as usize] == Kind::Char && blaze == p.burn { 0. } else { blaze };
     let mut changed = false;
     for (k, now, by) in [
-        (0, p.wet(&sim.table).min(1.), 0.02), (1, p.temp, 2.), (2, p.burn, 0.02), (3, if p.ash > 0. { 1. - left } else { 0. }, 0.01),
+        (0, th.shines(&sim.table), 0.02), (1, p.temp, 2.), (2, blaze, 0.02), (3, if p.ash > 0. { 1. - left } else { 0. }, 0.01),
         (4, left, 0.01), (5, p.charge.min(1.), 0.02), (15, fierce, 0.02),
         (16, th.hot[0] - th.origin[0], 0.02), (17, th.hot[1] - th.origin[1], 0.02), (18, th.hot[2] - th.origin[2], 0.02), (19, p.sound(), 0.01),
     ] {
