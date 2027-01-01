@@ -9,7 +9,7 @@ turned into goes on following the rules, so one thing leads to the next without 
 
 ## What is in it
 
-- **Stuff is data.** 37 materials in [`content/stuff.toml`](content/stuff.toml). A new one is a new row, not new code.
+- **Stuff is data.** 39 materials in [`content/stuff.toml`](content/stuff.toml). A new one is a new row, not new code.
 - **Things break where they are hit.** Parts are cut up into voxels where they are damaged; what is no longer held up
   sags, tears off and falls, and the rubble stays what it was made of.
 - **Buildings carry their weight.** Which joint gives way is worked out from what stands on it.
@@ -81,7 +81,7 @@ MPL-2.0.
 给 Godot 用的一个世界：地、水、草、树、石头、房子、人，全都是有材料的东西，守同样几条规则。会被加热、打湿、通电、受力，过了材料表里的线
 就变成别的：木头烧成炭，沙子化成玻璃，梁断了，池塘结了冰。变成的东西接着守规则，所以一件事会引出下一件，没有一步是单写的。
 
-- **材料是数据**：`content/stuff.toml` 里 37 种，加一种就是加一行，不用改代码。
+- **材料是数据**：`content/stuff.toml` 里 39 种，加一种就是加一行，不用改代码。
 - **打哪儿碎哪儿**：零件被打到的地方切成体素；没人托着的先耷拉、再撕开、再掉下来，碎了还是原来的料。
 - **房子自己称重**：哪一处先断，是按它上面压着多少算出来的。
 - **热、水、电、风、烟**在挨着的东西之间、在空气里传。
