@@ -1662,13 +1662,14 @@ impl World {
 
     /// The clouds that hang over a place of their own, apart from the weather of the whole sky: twelve numbers for each.
     /// Its number; the middle of it, x y z; metres to its rim; how dark it is, 0..1; how hard it rains, 1: as the sky does in
-    /// a downpour; how near it is to letting its charge down, 0..1; the megawatts that go up into it; its kilograms of water;
-    /// its charge; kilograms of smoke.
+    /// a downpour, below 0: what falls is snow; how near it is to letting its charge down, 0..1; the megawatts that go up
+    /// into it; its kilograms of water; its charge; kilograms of smoke.
     #[func]
     fn clouds(&mut self) -> PackedFloat32Array {
-        let all = &self.sim().clouds.list;
-        let out: Vec<f32> = all.iter().flat_map(|c| {
-            [c.id as f32, c.at[0], c.at[1], c.at[2], c.radius(), c.dark(), c.rain, (c.charge / c.bears()).min(1.), c.churn, c.water, c.charge, c.soot]
+        let all = &self.sim().clouds;
+        let falls = if all.snowing() { -1. } else { 1. };
+        let out: Vec<f32> = all.list.iter().flat_map(|c| {
+            [c.id as f32, c.at[0], c.at[1], c.at[2], c.radius(), c.dark(), c.rain * falls, (c.charge / c.bears()).min(1.), c.churn, c.water, c.charge, c.soot]
         }).collect();
         out.as_slice().into()
     }

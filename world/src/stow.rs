@@ -77,6 +77,14 @@ fn unpack<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, String> {
     it
 }
 
+/// The same of what stands first in them; the rest is left.
+fn unpack_from<T: DeserializeOwned>(bytes: &mut &[u8]) -> Result<T, String> {
+    IN.with_borrow_mut(HashMap::clear);
+    let it = bincode::DefaultOptions::new().deserialize_from(bytes).map_err(|e| e.to_string());
+    IN.with_borrow_mut(HashMap::clear);
+    it
+}
+
 /// What several have in common is written once, and is one again afterwards.
 pub(crate) mod shared {
     use super::*;
@@ -754,7 +762,10 @@ impl World {
     /// As it was when that was saved. If it cannot be, nothing happens, and why is said.
     pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
         self.begin();
-        let (saved, more): (Saved, More) = unpack(bytes).or_else(|_| unpack(bytes).map(|saved| (saved, More::default())))?;
+        // What came to be written down later is not always there, or as it is now: then there is none of it.
+        let mut left = bytes;
+        let saved: Saved = unpack_from(&mut left)?;
+        let more: More = unpack_from(&mut left).unwrap_or_default();
         if saved.version != VERSION { return Err("of another version".into()); }
         // Rows that came to the end of the table since then change nothing: each of the others has the number it had.
         let rows = self.table.all();

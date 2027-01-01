@@ -102,6 +102,7 @@ mod giant;
 mod thrift;
 mod voxels;
 mod wafts;
+mod brands;
 mod water;
 mod pace;
 pub mod squares;
@@ -560,7 +561,9 @@ impl World {
                 self.sky.step(dt);
                 self.air.wind = self.sky.wind;
                 self.air.gust = self.sky.gust;
+                self.air.rain = self.sky.wets();
                 self.air.fields(&self.ground, &self.fields, dt);
+                self.air.shoved(&self.ground, dt);
                 self.spent.air += lap();
                 if !self.shaded && self.ticks % 10 == 0 {
                     self.shade();
@@ -633,6 +636,7 @@ impl World {
                 self.pace.end(self.steps);
                 self.snows(dt);
                 self.wafts();
+                self.brands(dt);
                 self.gases(dt);
                 self.spent.air += lap();
                 if self.events.len() > EVENTS * 4 {
@@ -825,6 +829,7 @@ impl World {
     pub fn push(&mut self, at: [f32; 3], radius: f32, impulse: [f32; 3]) -> usize {
         self.blow_drift(at, radius, impulse);
         self.blow_litter(at, radius, impulse);
+        self.blow_air(at, radius, impulse);
         let (at, all) = (V::from(at), V::from(impulse).length());
         if all <= 0. {
             return 0;

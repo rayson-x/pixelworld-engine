@@ -9,6 +9,7 @@ use crate::place::{Left, Place};
 use crate::squares::{blank, Sheet, Squares, SQUARE};
 use crate::stuff::Table;
 use crate::TICK;
+use rapier3d::math::Vector as V;
 use std::ops::Range;
 
 /// Kilojoules to warm one air cell by one degree. Far more than real air weighs: the cell stands for the
@@ -22,6 +23,8 @@ const SPREAD: f32 = 0.42;
 const RISE: f32 = 1.2;
 /// Share of the smoke that rises away each second.
 const SMOKE_RISE: f32 = 0.35;
+/// And so much more of it comes down with a downpour.
+pub(crate) const WASHES: f32 = 0.8;
 /// Share of the gap between the damp over the ground and the damp of the open sky that mixes away each second.
 const MIX: f32 = 0.5;
 /// Kilograms of water a square metre of soaked surface gives up per second to dry, still, 20° air.
@@ -58,6 +61,8 @@ pub struct Air {
     pub wind: (f32, f32),
     /// Strength of the gusts, 0..1.
     pub gust: f32,
+    /// How hard it rains through it all, 0..1.
+    pub(crate) rain: f32,
     /// Kilograms of water that have risen out of this air into the open sky so far (rule 1: it is not lost,
     /// it is up there; negative when the sky has given more than it took).
     pub risen: f32,
@@ -76,7 +81,22 @@ pub struct Air {
     parcels: Vec<(usize, [f32; 3])>,
     /// What went up out of it that is more than the breath of the land: clouds come of that.
     pub(crate) plumes: crate::clouds::Plumes,
+    /// What blows through it in one place for a moment.
+    pub(crate) shoves: Vec<Shove>,
 }
+
+/// The air about a point goes outward from there, and along `way`, in metres a second where that is strongest: the less the
+/// farther off, and the less the longer ago. `left`: the part of its time that is still to come.
+pub(crate) struct Shove {
+    pub at: V,
+    pub reach: f32,
+    pub out: f32,
+    pub way: V,
+    pub left: f32,
+}
+/// Seconds it takes to be over, and metres a second that are a storm even for what stands there.
+const BLOWS: f32 = 0.5;
+const STORMS: f32 = 18.;
 
 /// Two long waves over the ground, each slanting a little. Split into what goes by x and what goes by z, a row of numbers
 /// along either side is enough to have them everywhere.
@@ -124,6 +144,7 @@ impl Air {
             glow: Sheet::of(blank(n)),
             wind: (0.0, 0.0),
             gust: 0.0,
+            rain: 0.0,
             risen: 0.0,
             up: 0.0,
             day: temp,
@@ -135,6 +156,7 @@ impl Air {
             drawn: Vec::new(),
             parcels: Vec::new(),
             plumes: Default::default(),
+            shoves: Vec::new(),
         }
     }
 
@@ -179,6 +201,32 @@ impl Air {
                 self.temp.mark(i);
             }
         }
+    }
+
+    /// What blows through it for a moment, on top of what the fields do to it.
+    pub(crate) fn shoved(&mut self, ground: &Ground, dt: f32) {
+        if self.shoves.is_empty() { return; }
+        if self.draft.is_empty() { self.draft = blank(self.temp.len()); }
+        let squares = ground.squares();
+        self.drawn.resize(squares.all(), false);
+        for g in &mut self.shoves {
+            for (i, far) in ground.about([g.at.x, g.at.z], g.reach) {
+                let off = V::from(ground.center(i)) - g.at;
+                let near = (1. - far.max(off.y.abs()) / g.reach).max(0.) * g.left;
+                let v = (V::new(off.x, 0., off.z).normalize_or_zero() * g.out + g.way) * near;
+                if v.length_squared() < 0.04 { continue; }
+                if self.draft[i] == [0.; 3] {
+                    self.affected.push(i);
+                    self.drawn[squares.of(i)] = true;
+                    self.temp.mark(i);
+                }
+                let [x, y, z] = drawn_to(self.draft[i]);
+                let all = V::new(x + v.x, 0., z + v.z).clamp_length_max(STORMS.max(crate::math::hypot(x, z)));
+                self.draft[i] = [all.x, y, all.z];
+            }
+            g.left -= dt / BLOWS;
+        }
+        self.shoves.retain(|g| g.left > 0.);
     }
 
     /// Metres per second, including wind along the ground and the lift of hot gas.
@@ -367,7 +415,7 @@ impl Air {
     fn rise<const N: usize>(&mut self, squares: Squares, look: &mut Look, day_temp: f32, base: f32, dt: f32) {
         // The part that is gone after so many ticks, of which each takes its share of what is left.
         let gone = |rate: f32| if look.ticks == 1 { (rate * dt).min(1.) } else { 1.0 - (0..look.ticks).fold(1.0, |left, _| left * (1.0 - (rate * dt).min(1.0))) };
-        let (rise, smoke_rise, cool, cloud, mix) = (gone(RISE), gone(SMOKE_RISE), gone(0.05), gone(0.8), gone(MIX));
+        let (rise, smoke_rise, cool, cloud, mix) = (gone(RISE), gone(SMOKE_RISE + WASHES * self.rain), gone(0.05), gone(0.8), gone(MIX));
         let steams = base + STEAMS * holds(day_temp);
         let [xs, zs] = squares.span(look.at);
         let mut gone_up = 0.;

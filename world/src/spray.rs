@@ -322,6 +322,11 @@ impl World {
                 g.ran_off += p.kg;
                 return false;
             };
+            if p.glows(t) {
+                p.fades(if g.open[i] > 0. { self.sky.wets() + self.clouds.wets(x, z) } else { 0. }, STEP / n as f32);
+                let on = self.nearby.over(i).iter().copied().find(|&id| self.things.get(id).is_some_and(|th| th.place.burn <= 0. && V::from(th.nearest(p.at)).distance_squared(p.at.into()) < 0.004));
+                if let Some(th) = on.and_then(|id| self.things.get_mut(id)) { p.lights(t, &mut th.place); }
+            }
             // A crumb runs off whatever stands in its way, and so does a liquid that nothing soaks up. What is loose is
             // not in the way: it is on its way itself. One in a thousand goes through all the same, or what finds no way
             // off would stay there for good.
@@ -421,6 +426,10 @@ impl World {
                 return false;
             }
             if solid {
+                if p.glows(t) && g.depth(t, i) <= FILM && !g.drift.lies(i) {
+                    let on = if g.cover[i].is_empty() { &mut g.soil[i] } else { &mut g.cover[i] };
+                    p.lights(t, on);
+                }
                 let water = p.wet * t.get(p.stuff).soak * p.kg;
                 if crate::terrain::grain(t, p.stuff) {
                     let way = Way { fields: &self.fields, things: &self.things, nearby: &self.nearby, turn: p.seed >> 8 };

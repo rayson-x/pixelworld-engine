@@ -493,3 +493,18 @@ impl Ground {
         self.drift.version += 1;
     }
 }
+
+impl Ground {
+    /// So much of it comes down out of the air over a column: on the ground as far as that lies open, the rest on what stands
+    /// over it.
+    pub(crate) fn snows_on(&mut self, t: &Table, i: usize, l: Lies) {
+        let open = self.open[i];
+        self.drift_in(t, i, Lies { kg: l.kg * open, ..l }, false);
+        if open < 1. && l.stuff != NONE {
+            self.drift.open(self.height.len());
+            let over = &mut self.drift.over[i].0;
+            *over = joined(*over, Lies { kg: l.kg * (1. - open), ..l });
+            self.drift.changed.push(i);
+        }
+    }
+}
