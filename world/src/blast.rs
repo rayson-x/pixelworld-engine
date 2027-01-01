@@ -79,8 +79,9 @@ pub(crate) struct Met {
     kg: f32,
     near: f32,
     from: V,
-    /// What it hangs together with has had the push already.
-    given: bool,
+    /// How much of the push what it hangs together with has had already. It is owed the rest: nothing while it only waits
+    /// for its turn, and what a later wave had for it once that has come by.
+    had: V,
 }
 
 impl Met {
@@ -97,6 +98,7 @@ impl Met {
         self.push += other.push;
         self.twist += other.twist;
         self.tears += other.tears;
+        self.had += other.had;
     }
 }
 
@@ -179,7 +181,7 @@ impl World {
             word(m.id);
             word(m.generation);
             word(self.things.generation(m.id));
-            for v in [m.push.x, m.push.y, m.push.z, m.twist.x, m.twist.y, m.twist.z, m.tears] { word(v.to_bits()); }
+            for v in [m.push, m.twist, m.had].into_iter().flat_map(|v| v.to_array()).chain([m.tears]) { word(v.to_bits()); }
         }
     }
 
@@ -264,14 +266,16 @@ impl World {
         // The nearest first. What breaks is dear, what stands firm costs next to nothing.
         blows.sort_by(|a, b| a.near.total_cmp(&b.near).then(a.id.cmp(&b.id)));
         // What hangs together loose is pushed by all of its parts at once, before any of them goes: its joins have to pass that on.
+        // Those that have to wait for their turn stay in the queue, and have had it.
         let mut pushes = Vec::new();
-        for m in blows.iter().filter(|m| self.things.generation(m.id) == m.generation) {
+        for m in blows.iter_mut().filter(|m| self.things.generation(m.id) == m.generation) {
             let Some(th) = self.thing(m.id).filter(|th| th.free && !th.spent && m.push.length_squared() >= crate::math::square(STIRS * m.kg)) else { continue };
-            if th.body.is_some_and(|b| !self.bodies.alone(b)) { pushes.push((m.id, m.push * m.most(), V::from(th.pos))); }
+            if th.body.is_none_or(|b| self.bodies.alone(b)) { continue; }
+            let all = m.push * m.most();
+            if all != m.had { pushes.push((m.id, all - m.had, V::from(th.pos))); }
+            m.had = all;
         }
-        let shoved: std::collections::HashSet<ThingId> = pushes.iter().map(|p| p.0).collect();
         self.shove(&pushes);
-        for m in blows.iter_mut().filter(|m| shoved.contains(&m.id)) { m.given = true; }
         let (mut left, mut felt) = (BLOWN * CHECKS, 0);
         while left > 0 && felt < blows.len() {
             left = left.saturating_sub(self.press(blows[felt]));
@@ -291,7 +295,7 @@ impl World {
         let (free, limb) = (th.free, th.limb);
         if limb != 0 { self.folk.gusts.push((m.id, m.push.length())); }
         let born = self.things.born.len();
-        self.blown(m.id, m.push * m.most(), m.twist * m.most(), m.given);
+        self.blown(m.id, m.push * m.most(), m.twist * m.most(), m.had);
         if self.blasted(m.id, m.from, m.tears) { return PIECE_OUT * CHECKS; }
         if self.things.born.len() != born || !free && self.thing(m.id).is_none_or(|th| th.free) {
             return CHECKS;
@@ -347,7 +351,7 @@ impl World {
                 let (wide, share) = (th.broad(), (th.seen((mid - w.at).try_normalize().unwrap_or(V::Y)) / (all * r * r)).min(0.5));
                 TEARS_IN * w.kj * share * crate::math::square(least / r) * wide / (wide + ROUND * size(w.kj))
             } else { 0. };
-            let hit = Met { id: th.id, generation: things.generation(th.id), push: push * most, twist: twist * most, tears, kg, near, from: w.at, given: false };
+            let hit = Met { id: th.id, generation: things.generation(th.id), push: push * most, twist: twist * most, tears, kg, near, from: w.at, had: V::ZERO };
             met.push((hit, 0.0005 * (push * most).length_squared() / kg));
         }
         // It cannot set more going than it has.
@@ -359,18 +363,19 @@ impl World {
 
     /// One thing takes what the wave has for it, as it would a knock: what stands is torn off only if that is
     /// more than its own holds can take in so short a time.
-    /// `given`: its lot has had the push already (`shove`).
-    fn blown(&mut self, id: ThingId, push: V, twist: V, given: bool) {
+    /// `had`: so much of the push what it hangs together with has had already (`shove`).
+    fn blown(&mut self, id: ThingId, push: V, twist: V, had: V) {
         let Some(th) = self.things.get_mut(id).filter(|th| !th.spent) else { return };
         let (kg, size) = (th.mass().max(0.01), push.length());
         if size < STIRS * kg {
             return;
         }
-        if let Some(b) = th.body.filter(|_| th.free && !given) {
+        let owed = push - had;
+        if let Some(b) = th.body.filter(|_| th.free && owed != V::ZERO) {
             if self.bodies.alone(b) {
-                th.vel = (V::from(th.vel) + push / kg).into();
+                th.vel = (V::from(th.vel) + owed / kg).into();
             }
-            self.bodies.push(b, push.into());
+            self.bodies.push(b, owed.into());
         }
         let th = self.thing(id).unwrap();
         let limit = self.limit(th);
