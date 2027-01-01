@@ -83,6 +83,7 @@ mod isle;
 mod banks;
 mod terrain;
 mod soils;
+mod mud;
 mod clods;
 mod heaps;
 mod lumps;
@@ -463,7 +464,9 @@ impl World {
             { let _work = trace::work(trace::Breaking, "jolts", 0); self.run_jolts(); }
             { let _work = trace::work(trace::Spray, "fly", self.spray.len()); self.fly(); }
             { let _work = trace::work(trace::Terrain, "isle", 0); self.run_isle(); }
+            self.mire();
             { let _work = trace::work(trace::Terrain, "terrain", 0); self.terrain(); }
+            self.mud_runs();
             { let _work = trace::work(trace::Terrain, "footing", 0); self.footing(); }
             self.tread();
             self.run_folk();
