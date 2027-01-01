@@ -1,0 +1,120 @@
+# File names are relative to world/src, without .rs. The first role is
+# the default. Exceptions after it list the functions in another role.
+# A single routine that still does both jobs has two roles joined by +.
+# Lower a limit here as the last callers move.
+limit upward 72
+limit across 316
+limit mixed 20
+
+lib                  run
+building             run
+opening              run
+strewn               run
+vast                 run
+stow                 run
+view                 run
+heard                run
+pace                 run
+thrift               run
+
+folk                 act
+isle                 act
+palm                 act
+rifts                act
+sky                  act
+touch/batch          act
+
+bodies               body
+bodies/beds          body
+flights              body   shape=strike_part,pierces
+turning              body
+feet                 body
+slick                body
+fields               body
+
+water                liquid
+water/four           liquid
+banks                liquid
+spray                liquid
+heaps                liquid
+melts                liquid heat=fire_runs,flares material=piece_of,cast,hiss,goes_off,spits,slakes_down,slakes,sets
+mud                  liquid material=goes_soft,sets_firm
+drift                liquid material=thaws,drift_pressed
+vessel               liquid material=sets
+aside                liquid material=turn_aside,turn_one
+terrain              liquid shape=give,pull_ground,block state=sync_ground
+
+air                  wind
+wafts                wind
+gas                  wind   material=gas_turns,dews
+clouds               wind
+blast                wind   shape=crater
+brands               wind   heat=lights wind+material=brands
+aero                 wind
+steam                wind
+
+shine                heat
+touch                heat   wet=run_off,shed,soaks heat+wet+material=things_meet
+coats                wet    material=coat_turns
+charge               electric
+magnets              electric
+storm                electric
+
+statics              force
+sums                 force
+ways                 force
+weigh                force
+bearing              force
+bedding              force
+jolt                 force  shape=threads,splinters,hang,hang_by,torn_threads force+shape=shake_block
+joints               force  shape=snap_knot,cut_knots
+springs              force  shape=comes_off,take_apart
+lodging              force
+
+firn                 material
+frozen               material
+lumps                material
+soils                material
+frost                material
+
+holds                shape
+holds/start          shape
+breaks               shape  body=motion,blows,jarred,give_back,shove,as_one,regroup
+bends                shape
+bites                shape
+bows                 shape
+cells                shape
+cells/bend           shape
+cells/skin           shape
+cells/strike         shape
+cells/torn           shape
+clods                shape
+crater               shape  liquid=sweep,land_on
+cuts                 shape
+giant                shape
+landing              shape
+seam                 shape
+shear                shape
+turf                 shape
+voxels               shape
+hollows              shape  liquid=seep,caved_water run=shell,reshell,daylight
+
+things               state
+ground               state  heat=warm,lick wet=weather,sinks material=grow,surface_turn
+place                state  heat=share_heat,bathe,heat_patch wet=share_water,drops material=run_lines,fanned,turn
+stuff                stuff
+
+math                 helper
+trace                helper
+sharing              helper
+squares              helper
+hull                 helper
+hull/nearby          helper
+hull/wrap            helper
+facet                helper
+facet/ground         helper
+facet/ground/boxes   helper
+shade                helper
+
+blast/streets        wind
+bodies/rain          test
