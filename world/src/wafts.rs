@@ -171,7 +171,7 @@ impl Ground {
         let holds = (1. + among) * (1. + SOAKED * wet);
         let mut all = Vec::new();
         if !grows && c.mass > 0. { all.push((How::Cover, c.stuff, c.mass, holds * lofts(t, c.stuff))); }
-        if c.ash > 0. { all.push((How::Mixed, c.ash_of, c.ash, holds * lofts(t, c.ash_of))); }
+        if c.ash > 0. { all.push((How::Mixed, c.ash_of, c.ash - c.dead(t), holds * lofts(t, c.ash_of))); }
         if !self.aside.is_empty() {
             all.extend(self.dust(t, i).map(|p| (How::Aside(p.stuff), p.stuff, p.mass, holds * lofts(t, p.stuff))));
         }

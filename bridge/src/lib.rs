@@ -23,6 +23,7 @@ mod skin;
 mod sound;
 mod voice;
 mod trace;
+mod veil;
 mod witness;
 mod work;
 mod turn;
@@ -1583,8 +1584,11 @@ impl World {
     }
 
     /// What is in the air besides air, ready for a MultiMesh with colours and custom data: smoke under a roof, fog in a
-    /// hollow. Twenty numbers for each: its place, as wide as it is full; its colour and how thick it is; how it goes, in
-    /// metres per second, and how hot it is, 0..1, with 2 on top of how hard it burns. What is far along `toward` first.
+    /// hollow. Twenty numbers for each: its place, along x as wide as it is to be drawn and along y as wide as it is to be
+    /// seen, each against the side of a cube; its colour and how thick it is; how it goes, in metres per second, and how hot
+    /// it is, 0..1, with 2 on top of how hard it burns. What is far along `toward` first. However much of it there is behind
+    /// one another for an eye that looks along `toward`, something of what is behind it all is still to be seen: where there
+    /// is too much of it, few of them are in the list, and those are larger.
     #[func]
     fn gas_cloud(&mut self, toward: Vector3) -> PackedFloat32Array {
         let sim = self.sim();
@@ -1592,10 +1596,11 @@ impl World {
         let far = |s: &world::gas::Seen| toward.dot(Vector3::from_array(s.at));
         all.sort_by(|a, b| far(b).total_cmp(&far(a)));
         let mut out = Vec::with_capacity(all.len() * 20);
-        for s in all {
+        for (s, (grown, seen)) in all.iter().zip(veil::through(&all, toward)) {
+            if seen <= 0. { continue; }
             let wide = world::gas::SIDE;
             let hot = ((s.temp - 250.) / 700.).clamp(0., 1.);
-            out.extend([wide, 0., 0., s.at[0], 0., wide, 0., s.at[1], 0., 0., wide, s.at[2]]);
+            out.extend([wide * grown, 0., 0., s.at[0], 0., wide * seen, 0., s.at[1], 0., 0., wide, s.at[2]]);
             out.extend([s.color[0], s.color[1], s.color[2], s.full.min(1.)]);
             out.extend([s.drift[0], s.drift[1], s.drift[2], if s.burn > 0.05 { 2. + s.burn } else { hot + if s.lies > 0.5 { -2. } else { 0. } }]);
         }
@@ -1666,13 +1671,14 @@ impl World {
 
     /// The clouds that hang over a place of their own, apart from the weather of the whole sky: twelve numbers for each.
     /// Its number; the middle of it, x y z; metres to its rim; how dark it is, 0..1; how hard it rains, 1: as the sky does in
-    /// a downpour; how near it is to letting its charge down, 0..1; the megawatts that go up into it; its kilograms of water;
-    /// its charge; kilograms of smoke.
+    /// a downpour, below 0: what falls is snow; how near it is to letting its charge down, 0..1; the megawatts that go up
+    /// into it; its kilograms of water; its charge; kilograms of smoke.
     #[func]
     fn clouds(&mut self) -> PackedFloat32Array {
-        let all = &self.sim().clouds.list;
-        let out: Vec<f32> = all.iter().flat_map(|c| {
-            [c.id as f32, c.at[0], c.at[1], c.at[2], c.radius(), c.dark(), c.rain, (c.charge / c.bears()).min(1.), c.churn, c.water, c.charge, c.soot]
+        let all = &self.sim().clouds;
+        let falls = if all.snowing() { -1. } else { 1. };
+        let out: Vec<f32> = all.list.iter().flat_map(|c| {
+            [c.id as f32, c.at[0], c.at[1], c.at[2], c.radius(), c.dark(), c.rain * falls, (c.charge / c.bears()).min(1.), c.churn, c.water, c.charge, c.soot]
         }).collect();
         out.as_slice().into()
     }

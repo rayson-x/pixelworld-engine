@@ -188,6 +188,7 @@ impl World {
         let holds = crate::math::eighth(1. - p.spark(&self.table));
         if crate::place::burns(&self.table, p.stuff) { p.heat_patch(&self.table, arc, CHANNEL) } else { p.add_heat(&self.table, arc.min(room)) }
         self.events.push(Event { what: What::Strike, at, size: amount, stuff: p.stuff });
+        self.gas.struck(at);
         // As much again tears open the air it came down through: over what it struck, not in it.
         self.tear(V::from(at) + V::Y * size(arc), arc);
         // What does not let it through it goes through all the same, and bursts that open on its way.

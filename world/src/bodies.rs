@@ -1117,6 +1117,13 @@ impl Bodies {
         }
     }
 
+    /// It stands there, and so, from now on.
+    pub(crate) fn put(&mut self, b: Body, pos: [f32; 3], rot: [f32; 4]) {
+        if let Some(body) = self.phys.bodies.get_mut(b.body) {
+            body.set_position(Pose::from_parts(pos.into(), Rotation::from_array(rot)), false);
+        }
+    }
+
     pub(crate) fn wake(&mut self, b: Body) {
         self.up(b.body);
         if let Some(body) = self.phys.bodies.get_mut(b.body) {

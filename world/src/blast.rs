@@ -51,6 +51,11 @@ const DOWN: f32 = 0.5;
 const BOWL: f32 = 0.36;
 const WATER: f32 = 25_000.;
 
+/// How many of its own sizes out it clears the air of what is in it, and how fast that goes from its middle; and the part of it
+/// that heats the air right there.
+const SWEEPS: [f32; 2] = [4., 16.];
+const SCALDS: f32 = 0.2;
+
 pub(crate) struct Wave {
     at: V,
     kj: f32,
@@ -235,6 +240,8 @@ impl World {
             if w.out == 0. {
                 self.events.push(Event { what: What::Blast, at: w.at.into(), size: w.kj * 0.001, stuff: w.stuff });
                 self.air.plumes.add([w.at.x, w.at.z], w.kj * (1. - MOVES), 0., 0.);
+                self.stirs(w.at, SWEEPS[0] * size(w.kj), SWEEPS[1], V::ZERO);
+                self.gas.heat(w.at.into(), 0.6 * size(w.kj), SCALDS * w.kj);
                 self.blast_litter(w.at, w.kj);
                 self.crater(w.at, w.kj, w.stuff);
             }

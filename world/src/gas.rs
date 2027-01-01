@@ -28,8 +28,10 @@ const MIXES: f32 = 0.02;
 const SPREADS: f32 = 0.2;
 /// A heavy gas lying no thicker than this part of a cube stays where it is.
 const CLINGS: f32 = 0.16;
-/// Of what goes up in the open so much is gone in a second, and so much of the heat there and under a roof.
+/// Of what goes up in the open so much is gone in a second, and so many times as much more where there is nothing but that:
+/// the thicker it is the faster it goes and the more air it takes in. And so much of the heat there and under a roof.
 const THINS: f32 = 0.3;
+const TAKES_IN: f32 = 3.;
 const COOLS: f32 = 1.2;
 const LEAKS: f32 = 0.03;
 /// Less of a cube filled than this, and no more degrees over the day than that, is just air.
@@ -53,6 +55,28 @@ const NEARS: f32 = 4.5;
 const SHOOTS: f32 = 1.6;
 const DRAFTS: usize = 24;
 const CLEARS: u32 = 40;
+/// Seconds in which what was shoved has slowed to a third.
+const CALMS: f32 = 0.4;
+/// Metres a second a push makes no more than of the air.
+const GALES: f32 = 16.;
+/// Metres a second of wind that what lies along the ground stays in, the part of the rest that it goes with, and how much of
+/// it each of those metres frays away in a second.
+const STAYS: f32 = 2.5;
+const CRAWLS: f32 = 0.6;
+const FRAYS: f32 = 0.05;
+/// Of what hangs in the air so much comes down with a downpour in a second.
+const WASHES: f32 = 0.5;
+/// °C: what is no warmer takes steam out of the air that touches it, so much of that in a second when it is ice cold. The
+/// part of it that soaks in there, and the kilograms that gather of the rest before a drop falls.
+const DEW: f32 = 50.;
+const DEWS: f32 = 1.5;
+const WETS: f32 = 0.3;
+const DROP: f32 = 0.012;
+/// °C of the air that a stroke goes through.
+const FLASH: f32 = 1100.;
+/// Turns in which one of those falls that do not get any larger. °C in which steam freezes as it cools.
+const HANGS: u32 = 60;
+const FROST: f32 = -2.;
 const NO: u32 = u32::MAX;
 /// Up, down, and the four sides; `w ^ 1` is the way back.
 const WAYS: [[i32; 3]; 6] = [[0, 1, 0], [0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]];
@@ -73,8 +97,11 @@ struct Cube {
     floor: f32,
     /// Nothing is over it.
     sky: bool,
-    /// Metres per second it goes on.
+    /// Metres per second it goes on, and those that something shoved it with.
     drift: V,
+    push: V,
+    /// Kilograms of water that hang on what is beside it.
+    dew: f32,
     /// How hard what is in it burns, 0..1, and how hot that is.
     burn: f32,
     flame: f32,
@@ -100,6 +127,8 @@ pub struct Gas {
     /// The rows of the table that are gases, and what one kilogram of each fills of a cube.
     kinds: Vec<StuffId>,
     per: [f32; KINDS],
+    /// The one that water boils to.
+    steam: Option<StuffId>,
     cubes: Vec<Cube>,
     index: HashMap<[i32; 3], u32>,
     puffs: Vec<Puff>,
@@ -134,7 +163,8 @@ impl Gas {
     pub fn new(t: &Table) -> Gas {
         let kinds: Vec<StuffId> = t.all().iter().filter(|s| s.phase == Phase::Gas).map(|s| s.id).take(KINDS).collect();
         let per = std::array::from_fn(|k| kinds.get(k).map_or(0., |&s| 1. / (t.get(s).density * VOLUME)));
-        Gas { kinds, per, ..Default::default() }
+        let steam = t.get(t.water).lines.iter().map(|l| l.into).find(|&s| t.get(s).phase == Phase::Gas);
+        Gas { kinds, per, steam, ..Default::default() }
     }
 
     fn kind(&self, stuff: StuffId) -> Option<usize> {
@@ -168,7 +198,8 @@ impl Gas {
 
     /// The kilograms of a stuff that are in the air as a gas.
     pub fn mass(&self, stuff: StuffId) -> f32 {
-        self.kind(stuff).map_or(0., |k| self.cubes.iter().map(|c| c.has[k]).sum())
+        let hangs = if Some(stuff) == self.steam { self.cubes.iter().map(|c| c.dew).sum() } else { 0. };
+        self.kind(stuff).map_or(0., |k| hangs + self.cubes.iter().map(|c| c.has[k]).sum::<f32>())
     }
 
     pub fn len(&self) -> usize {
@@ -218,6 +249,23 @@ impl Gas {
             let c = &mut self.cubes[k];
             c.has[KINDS] = (c.has[KINDS] + each).min((1200. - self.day) * CAP).max(c.has[KINDS]);
         }
+    }
+
+    /// Something shoves the air about a point: outward from there so many metres a second, and along `way`, the less the
+    /// farther off.
+    pub(crate) fn shoved(&mut self, at: V, reach: f32, out: f32, way: V) {
+        for c in &mut self.cubes {
+            let off = middle(c.at) - at;
+            let near = 1. - off.length() / reach;
+            if near > 0. { c.push += (off.try_normalize().unwrap_or(V::Y) * out + way) * near; }
+        }
+    }
+
+    /// A stroke comes down through it there: the air in its way is as hot as fire.
+    pub(crate) fn struck(&mut self, at: [f32; 3]) {
+        let [x, y, z] = key(at);
+        let hot = (FLASH - self.day) * CAP;
+        for c in self.cubes.iter_mut().filter(|c| c.at[0] == x && c.at[2] == z && c.at[1] >= y - 1) { c.has[KINDS] = c.has[KINDS].max(hot); }
     }
 
     /// How hot the air is that a thing stands in: beside its broad faces, on whichever side that is hotter, and there where
@@ -271,19 +319,29 @@ impl Gas {
     }
 
     /// One turn of what goes where. What goes where there is no cube yet is put into `out`.
-    fn flow(&mut self, g: &Ground, wind: (f32, f32), dt: f32, out: &mut Vec<([i32; 3], Load)>) {
+    fn flow(&mut self, g: &Ground, wind: (f32, f32), dt: f32, out: &mut Vec<([i32; 3], Load, V)>) {
         let n = self.cubes.len();
         let kinds = self.kinds.len();
         let full: Vec<f32> = self.cubes.iter().map(|c| self.fills(c)).collect();
         let temps: Vec<f32> = self.cubes.iter().map(|c| self.temp(c)).collect();
         let mut comes = vec![[0f32; KINDS + 1]; n];
         let mut coming = vec![0f32; n];
+        // What comes along with a shove, and the kilograms of it.
+        let mut shoves = vec![(V::ZERO, 0f32); n];
         let drawn = self.drawn();
-        let blows = [0., 0., wind.0.max(0.), (-wind.0).max(0.), wind.1.max(0.), (-wind.1).max(0.)].map(|v: f32| (v * dt / SIDE).min(0.4));
+        let wind = V::new(wind.0, 0., wind.1);
+        // Along the ground there is less of it.
+        let crawls = CRAWLS * (1. - STAYS / wind.length().max(STAYS));
         for k in 0..n {
             let c = self.cubes[k];
             let (temp, hot) = (temps[k], self.swells(&c));
             let mut goes = [[0f32; KINDS + 1]; 6];
+            // The part of it that goes each way with so much of the wind, and as it was shoved.
+            let blows = |part: f32| -> [f32; 6] {
+                let v = (if c.sky { wind * part } else { V::ZERO }) + c.push;
+                WAYS.map(|w| (v.dot(V::new(w[0] as f32, w[1] as f32, w[2] as f32)) * dt / SIDE).clamp(0., 0.45))
+            };
+            let blown = [blows(1.), blows(crawls)];
             let there = |way: usize| self.cubes.get(c.near[way] as usize);
             let filled = |way: usize| if c.near[way] == NO { 0. } else { full[c.near[way] as usize] + coming[c.near[way] as usize] };
             for j in (0..kinds).filter(|&j| c.has[j] > 0.) {
@@ -291,9 +349,13 @@ impl Gas {
                 let much = kg * part;
                 let lean = 1. - 1. / (self.per[j] * VOLUME * hot * AIR);
                 let on = usize::from(lean < 0.);
-                let fast = (2. * 9.81 * SIDE * lean.abs()).sqrt() * if c.sky && lean > 0. { 1.5 } else { 1. };
-                let room = ((1. - filled(on)).max(0.) / much.max(1e-6)).min(1.);
+                // In the open what is over it is on its way up too, and out of its way.
+                let goes_up = c.sky && lean > 0.;
+                let fast = (2. * 9.81 * SIDE * lean.abs()).sqrt() * if goes_up { 1.5 + full[k].min(1.) } else { 1. };
+                let room = if goes_up { 1. } else { ((1. - filled(on)).max(0.) / much.max(1e-6)).min(1.) };
                 goes[on][j] += kg * (fast * dt / SIDE).min(0.5) * c.open[on] * room;
+                let blown = &blown[usize::from(lean < 0.)];
+                for way in 0..2 { goes[way][j] += kg * blown[way] * c.open[way]; }
                 let shut = 1. - c.open[on] * room;
                 let side = MIXES + (SPREADS - MIXES) * shut;
                 for way in 2..6 {
@@ -307,8 +369,7 @@ impl Gas {
                     } else {
                         much - has - 0.02
                     };
-                    let blown = if c.sky && lean > 0. { blows[way] } else { 0. };
-                    goes[way][j] += c.open[way] * (over.clamp(0., 1.) * side / part).max(kg * blown);
+                    goes[way][j] += c.open[way] * (over.clamp(0., 1.) * side / part).max(kg * blown[way]);
                 }
             }
             // Heat goes up as far as it is cooler there, and spreads below that.
@@ -322,7 +383,7 @@ impl Gas {
                 for way in 1..6 {
                     let over = (temp - next(way)).max(0.) * CAP * c.open[way];
                     let side = if way == 1 { 0.004 } else { MIXES + (SPREADS - MIXES) * shut };
-                    goes[way][KINDS] += (over * side).max(if c.sky { heat * blows[way] * c.open[way] } else { 0. });
+                    goes[way][KINDS] += (over * side).max(heat * blown[0][way] * c.open[way]);
                 }
             }
             // Hot gas near an opening makes for it, and shoots on beyond it.
@@ -353,10 +414,12 @@ impl Gas {
                     // Not for a breath of it.
                     if much < 0.4 * TRACE && load[KINDS] < WARM * CAP { continue; }
                     if load.iter().sum::<f32>() <= 0. { continue; }
-                    out.push((step(c.at, way), *load));
+                    out.push((step(c.at, way), *load, c.push));
                 } else {
                     let to = c.near[way] as usize;
                     coming[to] += much;
+                    let kg = load[..KINDS].iter().sum::<f32>();
+                    shoves[to] = (shoves[to].0 + c.push * kg, shoves[to].1 + kg);
                     for (sum, has) in comes[to].iter_mut().zip(load) { *sum += has; }
                 }
                 for (sum, has) in comes[k].iter_mut().zip(load) { *sum -= has; }
@@ -366,8 +429,12 @@ impl Gas {
             let c = &mut self.cubes[k];
             c.drift += (drift * (SIDE / dt) - c.drift) * 0.15;
         }
-        for (c, load) in self.cubes.iter_mut().zip(comes) {
+        let calms = crate::math::exp(-dt / CALMS);
+        for ((c, load), (shove, kg)) in self.cubes.iter_mut().zip(comes).zip(shoves) {
             for (has, more) in c.has.iter_mut().zip(load) { *has += more; }
+            let all: f32 = c.has[..KINDS].iter().sum::<f32>().max(1e-6);
+            c.push = (c.push + (shove - c.push * kg) / all.max(kg)) * calms;
+            if c.push.length_squared() < 1e-3 { c.push = V::ZERO; }
         }
     }
 
@@ -479,7 +546,7 @@ impl World {
         let mid = middle(at);
         let mut c = Cube {
             at, has: [0.; KINDS + 1], near: [NO; 6], open: [0.; 6], by: [None; 6], floor: bottom(&self.ground, at),
-            sky: self.in_open(mid), drift: V::ZERO, burn: 0., flame: 0.,
+            sky: self.in_open(mid), drift: V::ZERO, push: V::ZERO, dew: 0., burn: 0., flame: 0.,
         };
         for way in 0..6 {
             (c.open[way], c.by[way]) = self.gap(heart(&self.ground, at), heart(&self.ground, step(at, way)));
@@ -546,15 +613,23 @@ impl World {
         self.look_round();
         self.openings();
         self.flames_warm(dt);
+        if self.fields.active() {
+            for c in &mut self.gas.cubes { c.push += V::from(self.fields.at(middle(c.at).into(), c.push.into(), false)) * dt; }
+        }
         for _ in 0..2 {
             let mut out = Vec::new();
             let World { gas, ground, sky, .. } = self;
             gas.flow(ground, sky.wind, 0.5 * dt, &mut out);
-            for (at, load) in out {
+            for (at, load, push) in out {
                 let mid = middle(at);
                 let outside = self.ground.at(mid.x, mid.z).is_none();
                 match if outside { None } else { self.cube_at(at) } {
-                    Some(k) => for (has, more) in self.gas.cubes[k].has.iter_mut().zip(load) { *has += more; },
+                    Some(k) => {
+                        let c = &mut self.gas.cubes[k];
+                        let (had, kg) = (c.has[..KINDS].iter().sum::<f32>(), load[..KINDS].iter().sum::<f32>());
+                        c.push += (push - c.push) * (kg / (had + kg).max(1e-6));
+                        for (has, more) in c.has.iter_mut().zip(load) { *has += more; }
+                    }
                     None => self.gives_back(mid.into(), &load),
                 }
             }
@@ -627,6 +702,11 @@ impl World {
         let i = self.ground.at(at[0], at[2]);
         for (k, &kg) in load[..KINDS].iter().enumerate().filter(|l| *l.1 > 0.) {
             match i {
+                // In a hard frost it comes down as what falls from the sky in one.
+                Some(i) if Some(k) == water && self.sky.temp < FROST && self.table.get(self.table.water).flakes != NONE => {
+                    let l = crate::drift::Lies { stuff: self.table.get(self.table.water).flakes, kg, temp: self.sky.temp };
+                    self.ground.drift_in(&self.table, i, l, false);
+                }
                 Some(i) if Some(k) == water => self.air.steam(i, kg),
                 None if Some(k) == water => self.air.goes_up(kg as f64),
                 _ => {}
@@ -684,9 +764,12 @@ impl World {
     /// Past its lines a gas turns as anything does; what stays too thin or too cool to be told from air is air.
     fn gas_turns(&mut self, dt: f32) {
         let steam = self.steam_kind();
+        self.dews(steam, dt);
         let t = &self.table;
         let mut lost: Vec<([f32; 3], Load)> = Vec::new();
         let (kinds, day) = (self.gas.kinds.clone(), self.gas.day);
+        let (fell, local) = (self.sky.rain, self.clouds.rains());
+        let frays = FRAYS * (crate::math::hypot(self.sky.wind.0, self.sky.wind.1) - STAYS).max(0.);
         for k in (0..self.gas.cubes.len()).rev() {
             let mut c = self.gas.cubes[k];
             let mut fresh = (1. - self.gas.fills(&c)).clamp(0., 1.);
@@ -720,10 +803,14 @@ impl World {
                 // What goes up from there, over the air along the ground.
                 let mid = middle(c.at);
                 self.air.plumes.add([mid.x, mid.z], c.has[KINDS] * COOLS * dt, 0., 0.);
-                for j in (0..kinds.len()).filter(|&j| light(j)) {
-                    let gone = c.has[j] * (THINS * dt);
-                    c.has[j] -= gone;
-                    if Some(j) != steam { self.air.plumes.soot(gone); }
+                // Rain takes some of it down, the wind some of what lies there along.
+                let rain = (fell + if local { self.clouds.wets(mid.x, mid.z) } else { 0. }).min(2.);
+                let thins = THINS * (1. + TAKES_IN * self.gas.fills(&c).min(1.));
+                for j in 0..kinds.len() {
+                    let gone = c.has[j] * (if light(j) { thins } else { frays } * dt);
+                    let washed = if Some(j) == steam { 0. } else { (c.has[j] - gone) * (WASHES * rain * dt) };
+                    c.has[j] -= gone + washed;
+                    if light(j) && Some(j) != steam { self.air.plumes.soot(gone); }
                     let mut load = [0.; KINDS + 1];
                     load[j] = gone;
                     if Some(j) == steam { lost.push((middle(c.at).into(), load)); }
@@ -741,11 +828,70 @@ impl World {
             }
             self.gas.cubes[k] = c;
             if self.gas.fills(&c) < TRACE && (self.gas.temp(&c) - day).abs() < WARM {
+                if let Some(j) = steam { c.has[j] += c.dew; }
                 lost.push((middle(c.at).into(), c.has));
                 self.gas.drop(k);
             }
         }
         for (at, load) in lost { self.gives_back(at, &load); }
+    }
+
+    /// What is cold takes steam out of the air that touches it: some soaks in, the rest gathers there and falls in drops.
+    fn dews(&mut self, steam: Option<usize>, dt: f32) {
+        let Some(j) = steam else { return };
+        let World { gas, things, ground: g, table: t, spray, steps, .. } = self;
+        let boils = t.get(t.water).lines.iter().find(|l| Some(l.into) == gas.steam).map_or(0., |l| -l.heat);
+        for c in gas.cubes.iter_mut().filter(|c| c.has[j] > 0.002 || c.dew > 0.) {
+            let falls = c.dew > 0.002 && dice(c.at, *steps as usize) % HANGS == 0;
+            for way in 0..6 {
+                if c.open[way] > 0.5 { continue; }
+                let mid = middle(c.at);
+                let takes = |temp: f32| DEWS * (1. - temp / DEW).clamp(0., 1.) * dt;
+                let (kg, soaks) = if c.has[j] <= 0.002 { (0., 0.) } else { match c.by[way].and_then(|id| things.get_mut(id)) {
+                    Some(th) => {
+                        let (kg, temp) = (c.has[j] * takes(th.place.temp), 0.5 * (th.place.temp + DEW));
+                        let soaks = WETS * kg;
+                        th.place.add_water(t, soaks, temp);
+                        // It gives back what boiled it.
+                        th.place.add_heat(t, kg * boils);
+                        (kg, soaks)
+                    }
+                    None => match g.at(mid.x, mid.z) {
+                        Some(i) if way == 1 => {
+                            let kg = c.has[j] * takes(g.soil[i].temp);
+                            if kg > 0. { g.pour(t, i, t.water, kg, 0.5 * (g.soil[i].temp + DEW)); }
+                            (kg, kg)
+                        }
+                        _ => continue,
+                    },
+                } };
+                c.has[j] -= kg;
+                c.dew += kg - soaks;
+                if c.dew < DROP && !falls || way == 1 { continue; }
+                let w = WAYS[way];
+                let at = mid + V::new(w[0] as f32, w[1] as f32, w[2] as f32) * (0.4 * SIDE);
+                let seed = crate::spray::number(dice(c.at, *steps as usize) as usize >> 4, way);
+                let aside = (seed >> 8 & 0xff) as f32 / 255. - 0.5;
+                let at = at + V::new(w[2] as f32, 0., w[0] as f32) * (aside * SIDE) + if way == 0 { V::new(aside, 0., 0.5 - (seed & 0xff) as f32 / 255.) * SIDE } else { V::ZERO };
+                spray.push(crate::Spray { at: at.into(), vel: [0.; 3], kg: c.dew, stuff: t.water, temp: DEW, wet: 0., seed });
+                c.dew = 0.;
+            }
+        }
+    }
+
+    /// A push moves the air it goes through: as many newton seconds as that weighs kilograms is a metre a second.
+    pub(crate) fn blow_air(&mut self, at: [f32; 3], radius: f32, impulse: [f32; 3]) {
+        let reach = radius + 1.;
+        let way = V::from(impulse) / (AIR * 0.5 * std::f32::consts::PI * 4. / 3. * reach * reach * reach);
+        if way.length() > 0.5 { self.stirs(at.into(), reach, 0., way.clamp_length_max(GALES)); }
+    }
+
+    /// The air about a point is shoved: outward from there so many metres a second, and along `way`. What is in it goes along.
+    pub(crate) fn stirs(&mut self, at: V, reach: f32, out: f32, way: V) {
+        self.gas.shoved(at, reach, out, way);
+        self.air.shoves.push(crate::air::Shove { at, reach, out, way, left: 1. });
+        let torn = self.clouds.shoved(at, reach, out, way);
+        self.air.goes_up(torn.into());
     }
 
     /// Let so many kilograms of any stuff out at a point, going so fast: a gas goes into the air there, all else falls from
@@ -780,7 +926,12 @@ impl World {
 impl Gas {
     /// What is in the air, cube by cube, as it is put away.
     pub(crate) fn kept(&self) -> Vec<([i32; 3], Load, f32)> {
-        self.cubes.iter().map(|c| (c.at, c.has, c.flame)).collect()
+        let steam = self.steam.and_then(|s| self.kind(s));
+        self.cubes.iter().map(|c| {
+            let mut has = c.has;
+            if let Some(j) = steam { has[j] += c.dew; }
+            (c.at, has, c.flame)
+        }).collect()
     }
 
     /// The air is as it was then: it goes in with the next turn.

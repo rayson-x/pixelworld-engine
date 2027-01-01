@@ -268,7 +268,7 @@ impl World {
             if seen > 0.0 {
                 th.place.add_heat(t, sun * th.sky);
                 let (rain, out) = (rain * th.sky, RAIN * shower * dt * seen);
-                steam = th.place.drops(t, rain + out, if shower > 0. { sky.rain_temp().max(1.) } else { weather.temp }, seen);
+                steam = th.place.drops(t, rain + out, if shower > 0. { clouds.cool(sky) } else { weather.temp }, seen);
                 air.steam(i, steam);
                 fell += rain;
                 clouds.owed += out;
@@ -367,6 +367,7 @@ impl World {
             for fell in left.fallen(0., th.place.temp) {
                 ground.heap_at(t, i, th.pos[1], &fell);
             }
+            if left.sap > 0. { ground.sap(t, i, left.sap, th.place.temp); }
             if left.lit {
                 events.push(Event { what: What::Ignite, at: th.pos, size: th.place.mass, stuff: was });
             }

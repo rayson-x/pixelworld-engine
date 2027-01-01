@@ -324,6 +324,11 @@ impl World {
                 g.ran_off += p.kg;
                 return false;
             };
+            if p.glows(t) {
+                p.fades(if g.open[i] > 0. { self.sky.wets() + self.clouds.wets(x, z) } else { 0. }, STEP / n as f32);
+                let on = self.nearby.over(i).iter().copied().find(|&id| self.things.get(id).is_some_and(|th| th.place.burn <= 0. && V::from(th.nearest(p.at)).distance_squared(p.at.into()) < 0.004));
+                if let Some(th) = on.and_then(|id| self.things.get_mut(id)) { p.lights(t, &mut th.place); }
+            }
             // A crumb runs off whatever stands in its way, and so does a liquid that nothing soaks up. What is loose is
             // not in the way, unless it is hot: it is on its way itself. One in a thousand goes through all the same, or
             // what finds no way off would stay there for good.
@@ -341,7 +346,6 @@ impl World {
                 if met {
                     if let Some(th) = by.and_then(|id| self.things.get_mut(id)) {
                         crate::melts::sears(t, p, th, STEP);
-                        if solid && p.temp > HOT { crate::sparks::kindles(t, p, &mut th.place); }
                         self.air.vapor[i] += crate::melts::douses(t, p, th);
                         if clings { p.kg -= th.coats(t, p.stuff, p.kg, p.temp); }
                         if p.kg < 1e-4 { return false; }
@@ -430,7 +434,10 @@ impl World {
                 return false;
             }
             if solid {
-                if p.temp > HOT && !g.drift.lies(i) && g.depth(t, i) < FILM { crate::sparks::kindles(t, p, &mut g.cover[i]); }
+                if p.glows(t) && g.depth(t, i) <= FILM && !g.drift.lies(i) {
+                    let on = if g.cover[i].is_empty() { &mut g.soil[i] } else { &mut g.cover[i] };
+                    p.lights(t, on);
+                }
                 if let Some((kg, runs, temp)) = crate::melts::strews(t, p, g, i) {
                     self.spray.push(Spray { at: [x, floor + 0.1, z], vel: [0., -0.5, 0.], kg, stuff: runs, temp, wet: 0., seed: p.seed.rotate_left(7) });
                     if p.kg < 1e-4 { return false; }

@@ -64,7 +64,7 @@ const CLINGS: f32 = 0.12;
 /// the earth is firm.
 const SINKS: f32 = 0.03;
 const BROAD: f32 = 0.35;
-const SWALLOWS: f32 = 0.5;
+const SWALLOWS: f32 = 0.55;
 /// The part of what it stands on that has to be soft for a building to go down as it stands, and for it to lean.
 const MOST: f32 = 0.6;
 const SIDE: f32 = 0.2;
@@ -217,10 +217,11 @@ impl Ground {
             let slower = 1. + self.mud(t, i) / HALVES;
             self.goes_soft(t, i, SOAKS * t.get(soil.stuff).seep.sqrt() * hard * dt / slower);
         }
-        // And it gets in from the side: under what stands there and keeps it off, and under the sward of a slope.
+        // And it gets in from the side, ever less deep: under what stands there and keeps it off, and under the sward of a
+        // slope.
         let soft: Vec<usize> = self.land.mires.soft.iter().copied().collect();
         let mut shut = BTreeMap::new();
-        for &i in soft.iter().filter(|&&i| self.depth(t, i) > FILM) {
+        for &i in soft.iter().filter(|&&i| self.depth(t, i) > FILM || self.soil[i].wet(t) > 0.95) {
             let deep = self.runny(t, i);
             for j in self.beside(i).into_iter().flatten().filter(|&j| self.height[j] < self.height[i] + deep && self.depth(t, j) <= FILM) {
                 let most: &mut (f32, f32) = shut.entry(j).or_default();
@@ -250,31 +251,34 @@ impl Ground {
 
     /// Mud goes out from under these columns, so many metres of it, to those around them.
     fn yields(&mut self, t: &Table, under: &BTreeSet<usize>, by: f32) {
-        let ring: BTreeSet<usize> = under.iter().flat_map(|&i| self.beside(i)).flatten().filter(|j| !under.contains(j)).collect();
+        let out = under.iter().map(|&i| (i, by.min(self.mud(t, i) + CRUST))).collect();
+        self.presses(t, &out);
+    }
+
+    /// So many metres of each of these columns go to those around them, mud as mud and the rest loose.
+    pub(crate) fn presses(&mut self, t: &Table, under: &BTreeMap<usize, f32>) {
+        let ring: BTreeSet<usize> = under.keys().flat_map(|&i| self.beside(i)).flatten().filter(|j| !under.contains_key(j)).collect();
         if ring.is_empty() { return; }
-        let mut out: BTreeMap<StuffId, (f64, f32, f32)> = BTreeMap::new();
-        for &i in under {
-            let mut left = by.min(self.mud(t, i) + CRUST);
+        let mut out: BTreeMap<(StuffId, bool), (f64, f32, f32)> = BTreeMap::new();
+        for (&i, &by) in under {
+            let mut left = by;
             while left > 1e-5 {
                 let Some((b, water, temp)) = self.take(t, i, left) else { break };
                 left -= b.depth(t, self.area());
-                let lot = out.entry(b.stuff).or_default();
+                let lot = out.entry((b.stuff, b.mud())).or_default();
                 *lot = (lot.0 + b.kg, lot.1 + water, temp);
             }
         }
-        for (stuff, (kg, water, temp)) in out {
+        for ((stuff, mud), (kg, water, temp)) in out {
             let n = ring.len();
-            let packed = if softens(t.get(stuff)) { SOGGY } else { 0. };
-            for &j in &ring { self.lay_on(t, j, stuff, kg / n as f64, water / n as f32, temp, packed); }
+            for &j in &ring { self.lay_on(t, j, stuff, kg / n as f64, water / n as f32, temp, if mud { SOGGY } else { 0. }); }
         }
     }
 
-    /// Kilograms on a square metre that the mud these columns are of would bear up now, lower as they are than it stands
-    /// around them.
-    fn bears(&self, t: &Table, under: &BTreeSet<usize>) -> f32 {
+    /// Kilograms on a square metre that the mud these columns are of bears up of what is in it down to there.
+    fn bears(&self, t: &Table, under: &BTreeSet<usize>, low: f32) -> f32 {
         let (mut high, mut n) = (0., 0);
         for j in under.iter().flat_map(|&i| self.beside(i)).flatten().filter(|j| !under.contains(j)) { (high, n) = (high + self.height[j], n + 1); }
-        let low = under.iter().map(|&i| self.height[i]).sum::<f32>() / under.len().max(1) as f32;
         let heavy = under.first().map_or(0., |&i| t.get(self.soil[i].stuff).density * SODDEN);
         let deep = (high / n.max(1) as f32 - low).max(0.);
         if deep < SWALLOWS { deep * heavy } else { f32::INFINITY }
@@ -312,12 +316,12 @@ impl World {
                 let [x, _, z] = g.center(i);
                 off(th, [x, th.pos[1], z]) < 0.5 * g.cell - 0.02 && th.base() < g.height[i] + 0.1
             }).collect();
-            if under.is_empty() || g.bears(t, &under) >= th.mass() / (under.len() as f32 * g.area()) { continue; }
+            if under.is_empty() || g.bears(t, &under, th.base()) >= th.mass() / (under.len() as f32 * g.area()) { continue; }
             g.yields(t, &under, by);
             if let Some(b) = th.body { self.bodies.wake(b); }
         }
         let mut seen: BTreeSet<ThingId> = BTreeSet::new();
-        let mut leans: Vec<Vec<ThingId>> = Vec::new();
+        let mut leans = Vec::new();
         for first in held {
             if self.holds.foot(first).is_none() || !seen.insert(first) { continue; }
             let (mut lot, mut next) = (vec![first], 0);
@@ -326,20 +330,23 @@ impl World {
                 lot.extend(self.holds.joined(id).filter(|&other| seen.insert(other)));
             }
             let (g, t) = (&mut self.ground, &self.table);
-            let (mut under, mut kg) = (BTreeSet::new(), 0.);
+            let (mut under, mut kg, mut low) = (BTreeSet::new(), 0., f32::INFINITY);
             for &id in &lot {
                 let Some(th) = self.things.get(id) else { continue };
                 kg += th.mass();
-                if self.holds.foot(id).is_some() { under.extend(th.columns(g).into_iter().filter(|&i| th.base() < g.height[i] + 0.1)); }
+                if self.holds.foot(id).is_none() { continue; }
+                low = low.min(th.base());
+                under.extend(th.columns(g).into_iter().filter(|&i| th.base() < g.height[i] + 0.1));
             }
             let soft: BTreeSet<usize> = under.iter().copied().filter(|&i| g.runny(t, i) > by).collect();
             let needs = kg / (under.len() as f32 * g.area());
             if (soft.len() as f32) < MOST * under.len() as f32 {
-                // The rest holds it up: on the side that is soft it comes off the ground, and goes down there by itself.
-                if soft.len() as f32 >= SIDE * under.len() as f32 && g.bears(t, &soft) < needs { leans.push(lot); }
+                // The rest holds it up: it goes down on the side that is soft.
+                let gives = |&i: &usize| softens(t.get(g.soil[i].stuff)) && !g.hard(t, i);
+                if soft.len() as f32 >= SIDE * under.len() as f32 && under.iter().all(gives) && g.bears(t, &soft, low) < needs { leans.push((lot, under, soft)); }
                 continue;
             }
-            if g.bears(t, &under) >= needs { continue; }
+            if g.bears(t, &under, low) >= needs { continue; }
             // All the rest of what it stands on bears the more for it, and gives too, if it is earth.
             let firm: Vec<usize> = under.iter().copied().filter(|&i| g.runny(t, i) <= by).collect();
             if firm.iter().any(|&i| !softens(t.get(g.soil[i].stuff)) || g.hard(t, i)) { continue; }
@@ -354,9 +361,7 @@ impl World {
                 self.holds.lower(id, by);
             }
         }
-        for id in leans.into_iter().flatten() {
-            if self.holds.foot(id).is_some_and(|k| self.holds.undo(k)) { self.holds.notify(id, Change::Support); }
-        }
+        for (lot, under, soft) in leans { self.leans(&lot, &under, &soft, by); }
     }
 
     /// Mud that runs takes along what lies on it, and what has its foot in it; what comes onto it sticks.
