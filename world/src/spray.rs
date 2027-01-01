@@ -341,6 +341,7 @@ impl World {
                 if met {
                     if let Some(th) = by.and_then(|id| self.things.get_mut(id)) {
                         crate::melts::sears(t, p, th, STEP);
+                        if solid && p.temp > HOT { crate::sparks::kindles(t, p, &mut th.place); }
                         self.air.vapor[i] += crate::melts::douses(t, p, th);
                         if clings { p.kg -= th.coats(t, p.stuff, p.kg, p.temp); }
                         if p.kg < 1e-4 { return false; }
@@ -429,6 +430,7 @@ impl World {
                 return false;
             }
             if solid {
+                if p.temp > HOT && !g.drift.lies(i) && g.depth(t, i) < FILM { crate::sparks::kindles(t, p, &mut g.cover[i]); }
                 if let Some((kg, runs, temp)) = crate::melts::strews(t, p, g, i) {
                     self.spray.push(Spray { at: [x, floor + 0.1, z], vel: [0., -0.5, 0.], kg, stuff: runs, temp, wet: 0., seed: p.seed.rotate_left(7) });
                     if p.kg < 1e-4 { return false; }

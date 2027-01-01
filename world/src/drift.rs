@@ -104,6 +104,10 @@ fn joined(a: Lies, b: Lies) -> Lies {
     Lies { stuff: if b.kg > a.kg { b.stuff } else { a.stuff }, kg, temp: (a.temp * a.kg + b.temp * b.kg) / kg.max(1e-6) }
 }
 
+/// What lies on top of a heap holds so much less steeply than the rest, and so do less metres of it than that.
+const ROUND: f32 = 0.5;
+const FOOT: f32 = 0.25;
+
 impl Ground {
     /// Metres of it that lie on a column, prints not counted.
     pub fn drifted(&self, t: &Table, i: usize) -> f32 {
@@ -198,14 +202,20 @@ impl Ground {
             let l = self.drift.on[i];
             if l.kg <= 0. { continue; }
             let mut deep = self.drifted(t, i);
+            // No heap is a cone: it is round on top, runs out thin at its foot, and no two places of it hold equally well.
+            let top = |j: usize| self.height[j] + self.drifted(t, j);
+            let round = if self.beside(i).into_iter().flatten().all(|j| top(j) < top(i)) { ROUND } else { 1. };
+            let own = 0.8 + 0.4 * (crate::spray::number(i, 5) >> 16) as f32 / 65536.;
+            let holds = t.get(l.stuff).friction * self.cell * own * round;
+            let foot = 0.55 + 0.45 * (deep / FOOT).min(1.);
             // Across the corners as well, or a heap is a pyramid.
             let [a, b, c, d] = self.beside(i);
             let corner = |x: Option<usize>, z: Option<usize>, by: i32| x.and(z).map(|j| (j as i32 + by) as usize);
             let corners = [corner(a, c, -1), corner(b, c, 1), corner(a, d, -1), corner(b, d, 1)];
             for (k, j) in [a, b, c, d].into_iter().chain(corners).enumerate() {
                 let Some(j) = j else { continue };
-                let lean = t.get(l.stuff).friction * self.cell * if k < 4 { 1. } else { std::f32::consts::SQRT_2 };
                 let drop = self.height[i] - self.height[j];
+                let lean = holds * if k < 4 { 1. } else { std::f32::consts::SQRT_2 } * if drop.abs() < 0.2 * self.cell { foot } else { 1. };
                 let keep = if drop > lean { 0.3 * lean } else { 0. };
                 let over = drop + deep - self.depth(t, j) - self.drifted(t, j) - lean;
                 let goes = (0.3 * over).min(0.5 * (deep - keep));

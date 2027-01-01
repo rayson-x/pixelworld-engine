@@ -3,7 +3,7 @@
 //! places together so that the rules in `place` and `air` can act. How liquid runs is in `water`.
 
 use crate::air::Air;
-use crate::place::{bathe, differs, share_heat, share_water, turn, Flame, Left, Place};
+use crate::place::{bathe, breath, differs, fanned, share_heat, share_water, Flame, Left, Place};
 use crate::shine::GLOWS;
 use crate::pace::Weather;
 use crate::hollows::VOXEL;
@@ -607,7 +607,7 @@ impl Ground {
                 share_heat(t, cover, soil, area * 0.1, dt);
                 share_water(t, cover, soil, area * 0.04, dt);
                 let (was, had, whole) = (cover.stuff, cover.mass, cover.full);
-                let left = surface_turn(t, cover, has_air, dt);
+                let left = surface_turn(t, cover, if has_air { breath(wind) } else { 0. }, dt);
                 // What is left of a plant keeps how much there was of it: that is where something burnt.
                 if left.became && !cover.is_empty() && t.get(was).phase == Phase::Plant { cover.full = cover.full.max(whole); }
                 let gone = had - if cover.stuff == was { cover.mass } else { 0. };
@@ -638,6 +638,9 @@ impl Ground {
                 if !c.is_empty() {
                     c.area = leaf_area(area, if c.burn <= 0. && t.get(c.stuff).burnt { 1. } else { c.mass / c.full.max(1e-6) });
                 }
+            } else {
+                // Where nothing lies, nothing is hot but the ground.
+                self.cover.quiet(i).temp = self.soil[i].temp;
             }
 
             if !self.pool[i].is_empty() {
@@ -659,7 +662,7 @@ impl Ground {
                 }
                 air.exchange(t, pool, i, 1.0, dt, wind, 0.);
                 let was = pool.stuff;
-                let left = surface_turn(t, pool, airy, dt);
+                let left = surface_turn(t, pool, if airy { breath(wind) } else { 0. }, dt);
                 if left.vapor > 0. && !pool.boiling {
                     events.push(Event { what: What::Boil, at, size: left.vapor, stuff: was });
                 }
@@ -920,14 +923,14 @@ impl Ground {
 /// If neither the material nor the water it carries can cross a line,
 /// turn would only clear an already empty flame. Leave all other cases to it.
 #[inline]
-pub(crate) fn surface_turn(t: &Table, p: &mut Place, air: bool, dt: f32) -> Left {
+pub(crate) fn surface_turn(t: &Table, p: &mut Place, air: f32, dt: f32) -> Left {
     if p.mass > 1e-6 && p.burn == 0. && p.ash == 0. && p.owed == 0.
         && !t.get(p.stuff).lines.iter().any(|l| l.drinks > 0. && p.water > 0. || (if l.over { p.temp > l.at } else { p.temp < l.at }))
         && (p.water <= 0. || !t.get(t.water).lines.iter().any(|l| l.over && l.heat < 0. && p.temp > l.at))
     {
         Left::default()
     } else {
-        turn(t, p, air, dt)
+        fanned(t, p, air, dt)
     }
 }
 
@@ -973,8 +976,8 @@ fn skipping_an_inactive_line_is_exact() {
             for (mass, water, burn, air) in [(1., 0., 0., true), (1., 0.2, 0., true), (1., 0., 1., false), (1e-7, 0., 0., true)] {
                 let mut p = Place { water, burn, ..Place::of(stuff.id, mass, 0.25, temp) };
                 let mut q = p;
-                let fast = surface_turn(&t, &mut p, air, crate::TICK);
-                let full = turn(&t, &mut q, air, crate::TICK);
+                let fast = surface_turn(&t, &mut p, f32::from(air), crate::TICK);
+                let full = crate::place::turn(&t, &mut q, air, crate::TICK);
                 // The derived representations include every field, including negative zero.
                 assert_eq!(format!("{p:?} {fast:?}"), format!("{q:?} {full:?}"));
             }

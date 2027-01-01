@@ -5,7 +5,7 @@
 
 use crate::air::Air;
 use crate::ground::{sinks, surface_turn, washes_in, Ground, DROWN, SOIL_DEPTH};
-use crate::place::{share_heat, Flame, Place};
+use crate::place::{breath, share_heat, Flame, Place};
 use crate::stuff::{Phase, StuffId, Table, NONE};
 use crate::terrain::grain;
 use crate::{Event, What};
@@ -96,7 +96,7 @@ impl Ground {
         share_heat(t, &mut p, on, if open && liquid { crate::melts::APART * area } else { area }, dt);
         if p.stuff == t.water { sinks(t, area, &mut p, self.soil.quiet(i), dt); }
         if open { air.exchange(t, &mut p, i, 1., dt, air.speed_at(i), 0.); }
-        let left = surface_turn(t, &mut p, airy, dt);
+        let left = surface_turn(t, &mut p, if airy { breath(air.speed_at(i)) } else { 0. }, dt);
         air.take(i, &left);
         if left.vapor > 0. { self.melts.steams.push((i, left.vapor)); }
         let mut at = self.center(i);

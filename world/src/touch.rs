@@ -8,7 +8,7 @@ mod batch;
 use crate::breaks::LIES;
 use crate::ground::{Ground, RAIN, SUN};
 use crate::holds::MARGIN;
-use crate::place::{bathe, share_heat, share_water, turn, Flame, Place, BATHED};
+use crate::place::{bathe, breath, fanned, share_heat, share_water, Flame, Place, BATHED};
 use crate::spray::{number, Spray};
 use crate::stuff::Table;
 use crate::things::{rotate, Bath, Thing, ThingId};
@@ -324,7 +324,8 @@ impl World {
             // Rules 3 and 4: its own lines.
             let was = th.place.stuff;
             outside -= th.place.temp;
-            let left = turn(t, &mut th.place, sunk < 0.9 && th.covered < crate::melts::COVERED, dt * fresh);
+            let wind = if roofed { 1. } else { breath(air.speed_at(i)) };
+            let left = fanned(t, &mut th.place, if sunk < 0.9 && th.covered < crate::melts::COVERED { wind } else { 0. }, dt * fresh);
             th.covered *= crate::math::exp(-dt / crate::melts::SLIDES);
             // Cold that comes on its hot outside at once, water most of all, draws that together while the rest stays as
             // wide as it was: what cannot bend cracks. How many degrees it stands is the one thing its row says.

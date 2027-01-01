@@ -566,7 +566,7 @@ impl World {
             let c = g.cover[i];
             if g.depth(t, i) >= DROWN && burns(t, c.stuff) {
                 let mut p = c;
-                let left = surface_turn(t, &mut p, true, dt);
+                let left = surface_turn(t, &mut p, 1., dt);
                 air.take(i, &left);
                 let mut at = g.center(i);
                 at[1] += g.depth(t, i);

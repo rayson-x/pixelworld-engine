@@ -84,6 +84,7 @@ mod isle;
 mod banks;
 mod terrain;
 mod soils;
+mod sparks;
 mod mud;
 mod frozen;
 mod slick;
@@ -597,6 +598,7 @@ impl World {
                 self.things_meet();
                 self.gas.flames(&mut self.flames);
                 self.flames_reach(dt);
+                self.sparks(dt);
                 std::mem::swap(&mut self.flames, &mut self.visible_flames);
                 self.spent.things += (lap() - (self.spent.phase - phase)).max(0.);
                 self.settle();

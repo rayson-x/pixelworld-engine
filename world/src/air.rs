@@ -16,6 +16,8 @@ use std::ops::Range;
 const AIR_CAP: f32 = 1.0;
 /// How fast a place and the air over it trade heat, kJ per second per m² per degree.
 const TOUCH: f32 = 0.5;
+/// Of the wind so much gets at the heat of what burns.
+const HUGS: f32 = 0.3;
 /// How fast heat, vapour and smoke spread sideways through still air, m² per second.
 const SPREAD: f32 = 0.42;
 /// Share of the heat above the day's temperature that rises away each second.
@@ -259,7 +261,9 @@ impl Air {
             return;
         }
         let (cap, air) = (p.cap(t), AIR_CAP * (1. + goes));
-        let g = TOUCH * p.area * open * (1.0 + 0.25 * wind);
+        // What burns sits in its own hot gas: the wind gets less of its heat than it fans out of it (`breath`).
+        let chills = if p.burn > 0. { HUGS * wind } else { wind };
+        let g = TOUCH * p.area * open * (1.0 + 0.25 * chills);
         let f = 1.0 - crate::math::exp(-g * (1.0 / cap + 1.0 / air) * dt);
         let q = (self.temp[i] - p.temp) * f * (cap * air / (cap + air));
         p.temp += q / cap;

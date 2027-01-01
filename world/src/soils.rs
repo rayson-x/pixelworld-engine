@@ -7,7 +7,7 @@ use crate::clods::cloddy;
 use crate::ground::{surface_turn, Ground, DROWN, FILM};
 use crate::hollows::Gap;
 use crate::melts::liquid;
-use crate::place::{Flame, Place};
+use crate::place::{breath, Flame, Place};
 use crate::stuff::{Table, NONE};
 use crate::terrain::{grain, Bed};
 use crate::{Event, What};
@@ -32,7 +32,7 @@ impl Ground {
         let (was, hot) = (s.stuff, s.temp);
         let has_air = depth < DROWN && self.ice(i) <= 0. && !self.drift.lies(i);
         let soil = self.soil.quiet(i);
-        let left = surface_turn(t, soil, has_air, dt);
+        let left = surface_turn(t, soil, if has_air { breath(air.speed_at(i)) } else { 0. }, dt);
         if soil.mass >= soil.full && soil.burn <= 0. && left.vapor <= 0. && !left.out { return None; }
         let (burn, gone) = (soil.burn, soil.full - soil.mass);
         self.soil.mark(i);

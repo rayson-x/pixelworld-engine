@@ -149,7 +149,8 @@ pub struct Flame {
     pub at: [f32; 3],
     /// °C.
     pub temp: f32,
-    /// How hard what is under it burns, 0..1.
+    /// What burns there, and how hard, 0..1.
+    pub of: crate::stuff::StuffId,
     pub burn: f32,
     /// Square metres of burning surface under it.
     pub area: f32,
@@ -169,7 +170,7 @@ impl Flame {
         if p.burn <= 0.0 {
             return None;
         }
-        Some(Flame { at, temp, burn: p.burn, area: p.area, reach: 0.55 + 0.55 * p.area.sqrt(), axis: Self::UP, still: false })
+        Some(Flame { at, temp, of: p.stuff, burn: p.burn, area: p.area, reach: 0.55 + 0.55 * p.area.sqrt(), axis: Self::UP, still: false })
     }
 
     pub(crate) fn bend(&mut self, [x, y, z]: [f32; 3], wind: (f32, f32)) {
@@ -623,7 +624,19 @@ pub(crate) fn differs(t: &Table, was: &Place, now: &Place, area: f32) -> f32 {
 
 /// Rules 3 and 4 for one place over one step: its stuff's lines, the lines of what it has partly turned into,
 /// and the water it carries. `has_air` is false under water.
-pub fn turn(t: &Table, p: &mut Place, has_air: bool, dt: f32) -> Left {
+pub fn turn(t: &Table, p: &mut Place, has_air: bool, dt: f32) -> Left { fanned(t, p, f32::from(has_air), dt) }
+
+/// How much air a wind of so many metres a second brings to a fire, over what it gets on a mild day.
+pub(crate) fn breath(wind: f32) -> f32 { 1. + ((wind - BREEZE) / FANS).clamp(0., FANNED) }
+/// Metres a second of wind that a fire burns in as it does; so many more bring as much air again, and there is a most.
+const BREEZE: f32 = 4.5;
+const FANS: f32 = 4.;
+const FANNED: f32 = 2.5;
+/// And the more air the hotter it burns: by such a part for as much again.
+const HOTTER: f32 = 0.13;
+
+/// The same with so many times the air it gets on a mild day; 0: none.
+pub(crate) fn fanned(t: &Table, p: &mut Place, air: f32, dt: f32) -> Left {
     let mut left = Left::default();
     if p.is_empty() {
         p.burn = 0.0;
@@ -653,13 +666,13 @@ pub fn turn(t: &Table, p: &mut Place, has_air: bool, dt: f32) -> Left {
     if p.ash > 0.0 {
         let mut ash = p.ash;
         let mut back = 0.0;
-        run_lines(t, p.ash_of, &mut ash, p, Some(&mut back), has_air, dt, &mut left);
+        run_lines(t, p.ash_of, &mut ash, p, Some(&mut back), air, dt, &mut left);
         p.ash = ash;
         p.mass += back;
     }
     let mut mass = p.mass;
     let stuff = p.stuff;
-    run_lines(t, stuff, &mut mass, p, None, has_air, dt, &mut left);
+    run_lines(t, stuff, &mut mass, p, None, air, dt, &mut left);
     p.mass = mass;
     if p.burn > 0.0 && p.mass > 0.0 && p.mass < SPENT * p.full {
         if let Some(line) = t.get(stuff).lines.iter().find(|l| l.over && l.heat > 0.0 && p.temp > l.at) {
@@ -684,7 +697,7 @@ pub fn turn(t: &Table, p: &mut Place, has_air: bool, dt: f32) -> Left {
     left.lit = !was_burning && p.burn > 0.0;
     left.out = was_burning && p.burn <= 0.0;
     // Water still on it after its turn means the water held it under the boiling line.
-    left.doused = left.out && (p.water > 0.0 || !has_air);
+    left.doused = left.out && (p.water > 0.0 || air <= 0.);
     left
 }
 
@@ -710,7 +723,7 @@ fn run_lines(
     mass: &mut f32,
     p: &mut Place,
     mut back: Option<&mut f32>,
-    has_air: bool,
+    air: f32,
     dt: f32,
     left: &mut Left,
 ) {
@@ -720,7 +733,7 @@ fn run_lines(
             break;
         }
         let past = if line.over { p.temp - line.at } else { line.at - p.temp };
-        if past <= 0.0 || (line.air && !has_air) {
+        if past <= 0.0 || (line.air && air <= 0.) {
             continue;
         }
         let cap = p.cap(t);
@@ -734,7 +747,9 @@ fn run_lines(
         if !pulls_back && line.heat > 0.0 && back.is_none() && p.full > 0.0 && burns(t, line.into) {
             hard *= (*mass / p.full / FADE).sqrt().clamp(EMBERS, 1.0);
         }
-        let mut kg = line.rate * p.area * hard * dt;
+        // The wind fans it: it goes faster, and it is hotter.
+        let (fans, flame) = if line.air && line.heat > 0. { (air, line.flame * (1. + HOTTER * (air - 1.))) } else { (1., line.flame) };
+        let mut kg = line.rate * p.area * hard * fans * dt;
         if pulls_back && line.heat != 0.0 {
             let all = past * cap / line.heat.abs();
             // It does not get hotter for long than where it turns: what came at once turns so much at once. And what is
@@ -788,13 +803,13 @@ fn run_lines(
             p.temp += q / cap;
         } else if q > 0.0 {
             // A fire: it keeps itself hot, up to its flame temperature; the rest rises.
-            let own = (q * OWN_SHARE).min((line.flame - p.temp).max(0.0) * cap);
+            let own = (q * OWN_SHARE).min((flame - p.temp).max(0.0) * cap);
             p.temp += own / cap;
             let paid = p.owed.min(PAYS * (q - own));
             p.owed -= paid;
             left.heat += q - own - paid;
-            left.flame = left.flame.max(line.flame);
-            p.burn = p.burn.max(hard * (line.smoke / FLAMES).min(1.0));
+            left.flame = left.flame.max(flame);
+            p.burn = p.burn.max((hard * fans).min(1.) * (line.smoke / FLAMES).min(1.0));
         } else {
             p.temp += q / cap;
         }
