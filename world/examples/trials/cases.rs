@@ -4,7 +4,7 @@
 use crate::yard::{long, sub, Words, Yard, G, V3};
 use std::collections::BTreeMap;
 use world::bodies::STEP;
-use world::things::ThingId;
+use world::things::{Shape, Spec, ThingId};
 use world::{Field, Quantity, World};
 
 fn at(w: &World, id: ThingId) -> V3 { w.thing(id).map_or([f32::NAN; 3], |th| th.pos) }
@@ -260,6 +260,36 @@ pub fn fall(a: &Words) {
     }
 }
 
+/// Waves one after the other beside single crates, rafts of four that hang together, a house and somebody, too far off to
+/// break much: each is done with in the step it arrives. One number for it all, to hold against another build or another
+/// number of threads.
+pub fn calm(a: &Words) {
+    let mut y = Yard::new(96., 18);
+    y.house([76., 48.], 6., 2);
+    for k in 0..36 { y.block("wood", [0.5; 3], [20. + 1.1 * (k % 6) as f32, 0.25, 20. + 1.1 * (k / 6) as f32], false); }
+    for k in 0..24 {
+        let (stuff, shape) = (y.w.table.id(["wood", "brick"][k / 4 % 2]), Shape::Box { half: [0.05, 0.5, 0.5] });
+        y.w.add(Spec { stuff, shape, pos: [24. + 3. * (k / 4) as f32, 0.5, 40. + (k % 4) as f32], held: true, assembly: 1 + k as u32 / 4, rot: [0., 0., 0., 1.], cast: Default::default(), vessel: 0., water: 0. });
+    }
+    let who = y.w.folk("person", [50., 0., 70.], 0.);
+    y.w.begin();
+    y.run(0.5);
+    let (mut waited, mut steps) = (0, 0);
+    for (k, mj) in [3., 2., 1., 10., 5., 4., 2., 12., 6., 5., 3., 14.].into_iter().enumerate() {
+        let at = [[13., 0.5, 23.], [17., 1., 41.5], [41., 1., 70.], [61., 1., 48.]][k % 4];
+        y.w.blast(at, 1000. * mj * a.num("times", 1.));
+        let mut most = 0f64;
+        for _ in 0..40 {
+            y.step();
+            most = most.max(y.motion());
+            waited = waited.max(y.w.pending_blast_hits());
+            steps += usize::from(y.w.pending_blast_hits() > 0);
+        }
+        println!("{mj:4.0} MJ: state {:016x}, {most:.3} kJ going at the most, {} loose; {steps} steps ended with something waiting, {waited} at the most", y.state(), y.now()[1]);
+    }
+    println!("somebody is hurt {:.3}", y.w.somebody(who).map_or(f32::NAN, |s| s.hurt));
+}
+
 /// One house and one wave let loose in it, nothing else asked: the most going there is at any step, beside what the wave may
 /// set going and what the house has for lying above the ground.
 pub fn surge(a: &Words) {
@@ -271,14 +301,15 @@ pub fn surge(a: &Words) {
         let high = y.left(&parts).0[0];
         y.anew();
         y.w.blast([48., 1., 48.], 1000. * mj);
-        let (mut most, mut when) = (0f64, 0);
+        let (mut most, mut when, mut queued) = (0f64, 0, 0);
         for s in 0..120 {
             y.step();
+            queued += usize::from(y.w.pending_blast_hits() > 0);
             let m = y.motion() * 0.001;
             if m > most { (most, when) = (m, s); }
             if a.num("trace", 0.) > 0. && s % 6 == 0 { println!("    step {s}: {m:.1} MJ; {}", y.movers(3)); }
         }
         let all = 0.4 * mj + high;
-        y.check(&format!("a wave of {mj:.0} MJ sets no more going than it may"), most <= f64::from(all), format!("{most:.1} MJ at step {when}; 0.4 of the wave and {high:.1} MJ of height are {all:.1}"));
+        y.check(&format!("a wave of {mj:.0} MJ sets no more going than it may"), most <= f64::from(all), format!("{most:.1} MJ at step {when}; 0.4 of the wave and {high:.1} MJ of height are {all:.1}; for {queued} steps parts waited for their turn"));
     }
 }

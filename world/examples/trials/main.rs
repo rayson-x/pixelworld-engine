@@ -11,13 +11,14 @@ mod loads;
 mod yard;
 use yard::Words;
 
-const ALL: [(&str, fn(&Words), &str); 15] = [
+const ALL: [(&str, fn(&Words), &str); 16] = [
     ("steer", loads::steer, "many=200 by=field|launch|pull seconds=4 most=80 long=1 apart=1.2 rubble=0   each bar to its own place"),
     ("fields", loads::fields, "many=16 houses=4 reach=6 hard=2 seconds=4 twice=1                          fields that move over houses"),
     ("rubble", loads::rubble, "houses=4 kj=20000 times=2 fast=15 rest=6                                   a pile lifted and thrown again"),
     ("hands", loads::hands, "many=8 houses=4 rays=8 seconds=4 kj=20000 trace=0                          many take, give and look at once"),
     ("fall", cases::fall, "seconds=5   one house brought down in eleven ways"),
     ("surge", cases::surge, "trace=0   one wave in one house: does more come out than goes in"),
+    ("calm", cases::calm, "times=1   waves that keep nobody waiting: one number to hold against another build"),
     ("contest", cases::contest, "two hands on one thing, and on two"),
     ("gone", cases::gone, "what is given to a thing that is no more"),
     ("heirs", cases::heirs, "what the halves of a thing keep"),
