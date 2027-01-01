@@ -36,6 +36,9 @@
 //!
 //! Keep a separate reference executable. Compare two runs of each build, then compare across builds and thread counts. Use 60 for the push sites and `mixed` and 1800 for recovery. The comparator requires the independent expected length, inclusive of the final step, and checks bytes in order from step zero. It also reads gzip files. The export is the initial call record and the input to the viewport harness in example/bench/bench.gd.
 //!
+//! In check mode, box rows give initial mass, temperature and analytical principal moments. Loss rows measure
+//! the mass of a frame that is free at its first release, including any detached part of a cut column.
+//!
 //! The recorder covers the save format, each resident column, the moving parts, their displayed contacts, connections, blast witness, ordered events, caller balance, inputs and responses. It does not expose all internal work queues, inaccessible solver caches, or unloaded regions. A matching replay is evidence for these observations. For changes in calculation, compare the affected intermediate results directly too.
 //!
 //! ## Timing
@@ -147,14 +150,22 @@ struct Watch {
     fell: Vec<bool>,
     paid_hit: bool,
     receiver: u32,
-    mass: Vec<f32>,
 }
 impl Watch {
     fn new(site: &Site, w: &World) -> Self {
         let n = site.columns as usize;
         let receiver = site.boxes.len() as u32 - 1;
-        let mass = w.things.iter().map(|t| t.mass()).collect();
-        Self { hit: vec![false; n], fell: vec![false; n], paid_hit: false, receiver, mass }
+        // Principal moments for the original solid boxes, in their own frames.
+        println!("box,id,material,x,y,z,mass_kg,temperature_c,ixx,iyy,izz,free");
+        for t in w.things.iter() {
+            let [x, y, z] = t.pos;
+            let [a, b, c] = t.shape.half().map(|x| x * x);
+            let kg = t.mass();
+            let inertia = |cross| kg * cross / 3_f32;
+            println!("box,{},{},{x},{y},{z},{kg},{},{},{},{},{}", t.id, t.place.stuff, t.place.temp,
+                inertia(b + c), inertia(a + c), inertia(a + b), t.free);
+        }
+        Self { hit: vec![false; n], fell: vec![false; n], paid_hit: false, receiver }
     }
     fn observe(&mut self, w: &World) {
         let step = w.motion_steps();
@@ -175,12 +186,11 @@ impl Watch {
                     }
                 }
             }
-            if ids.clone().any(|id| w.thing(id).is_none_or(|t| t.free || t.whole.id != id)) {
+            // A cut replaces a pier with two new IDs. Count only the part that actually
+            // came loose, not the stump that remains attached to the ground.
+            let kg: f32 = w.things.iter().filter(|t| t.free && ids.contains(&t.whole.id)).map(|t| t.mass()).sum();
+            if kg > 0. {
                 self.fell[col] = true;
-                let kg: f32 = ids
-                    .filter(|&id| w.thing(id).is_none_or(|t| t.free || t.whole.id != id))
-                    .map(|id| self.mass[id as usize])
-                    .sum();
                 println!("loss,{step},{col},{kg},{}", self.hit[col]);
             }
         }
