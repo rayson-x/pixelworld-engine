@@ -329,7 +329,8 @@ impl World {
             // what finds no way off would stay there for good.
             if p.stuff != t.water && fixed && (p.seed ^ self.steps as u32).wrapping_mul(0x9e37_79b9) >> 22 != 0 {
                 let (mut along, mut met, mut by) = (v, false, None);
-                for th in self.nearby.over(i).iter().filter_map(|&id| self.things.get(id)).filter(|th| !th.free || th.place.temp > HOT) {
+                let clings = crate::coats::clings(t, p.stuff);
+                for th in self.nearby.over(i).iter().filter_map(|&id| self.things.get(id)).filter(|th| !th.free || clings || th.place.temp > HOT) {
                     let d = V::from(th.nearest(prev)) - V::from(prev);
                     if meets(d, step).is_some() {
                         let into = d.normalize();
@@ -341,6 +342,7 @@ impl World {
                     if let Some(th) = by.and_then(|id| self.things.get_mut(id)) {
                         crate::melts::sears(t, p, th, STEP);
                         self.air.vapor[i] += crate::melts::douses(t, p, th);
+                        if clings { p.kg -= th.coats(t, p.stuff, p.kg, p.temp); }
                         if p.kg < 1e-4 { return false; }
                     }
                     p.at = (V::from(prev) + along * (STEP / n as f32)).into();

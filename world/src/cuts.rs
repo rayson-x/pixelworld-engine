@@ -436,6 +436,7 @@ impl World {
         let th = self.thing(id).unwrap();
         let (mut p, rot, mid, vel, whole, assembly, free, stiffness, hot, piece) =
             (th.place, th.rot, th.pos, th.vel, th.whole.clone(), th.assembly, th.free, th.stiffness, th.hot, th.piece);
+        let coat = th.coat.clone();
         let spin = th.body.map_or([0.; 3], |b| self.bodies.spin(b));
         let s = self.table.get(p.stuff);
         let density = s.density;
@@ -513,6 +514,7 @@ impl World {
                 th.sod = Some(sod.clone());
             }
             th.stiffness = stiffness;
+            th.coat_from(&coat);
             th.hot = (V::from(hot) - shift).into();
             th.clefts = clefts.iter().map(|c| Cleft { d: c.d - shift.dot(c.n), ..*c }).collect();
             if let Some((n, d)) = cut {

@@ -1422,7 +1422,11 @@ impl World {
         d.set("mass", th.mass());
         d.set("temp", p.temp);
         d.set("wet", p.wet(&sim.table).min(1.0));
-        d.set("burning", p.burn);
+        d.set("burning", th.blazes());
+        if let Some(c) = &th.coat {
+            d.set("coat", &self.names.get(c.stuff as usize).cloned().unwrap_or_default());
+            d.set("coat_kg", c.mass);
+        }
         d.set("left", p.left());
         d.set("sound", th.sound());
         d.set("charge", p.charge.min(1.0));

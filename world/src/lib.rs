@@ -59,6 +59,7 @@ pub use seam::Seam;
 pub mod shear;
 pub use cuts::Cut;
 pub mod place;
+mod coats;
 pub mod sky;
 mod storm;
 pub mod stow;
