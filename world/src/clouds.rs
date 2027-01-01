@@ -19,12 +19,14 @@ const HEAVY: f32 = 420.;
 const DRY: f32 = 90.;
 /// What it has when it rains as hard as the whole sky does in a downpour, and how much harder it can: it is all over one
 /// place.
-const POURS: f32 = 400.;
+const POURS: f32 = 300.;
 const HARDEST: f32 = 5.;
 /// How much less a fire gets of the air it wants where it rains so hard on it: there are drops and steam about it instead.
 const DROWNS: f32 = 3.;
 /// What burns under something else gets that rain on so much of it, and loses by it so much of the air it would in the open.
 const THROUGH: [f32; 2] = [0.09, 0.2];
+/// Degrees from which a thing counts for that as one that is on fire, flames or not.
+const GLOWS: f32 = 200.;
 /// Seconds until the rain is as hard as it is going to be.
 const BEGINS: f32 = 1.;
 /// Kilograms of water that a megajoule of heat takes up with it out of wringing wet air.
@@ -33,15 +35,18 @@ const TAKES_UP: f32 = 1.25;
 const LATENT: f32 = 1000.;
 /// Which part of the wind a cloud goes with.
 const DRIFTS: f32 = 0.25;
-/// Kilograms a second it loses to the dry air about it: any, and for every one of its square metres or so.
-const WEARS: [f32; 2] = [0.6, 0.045];
+/// Seconds in which the dry air about it takes most of one that nothing holds up any more, the kilograms a second that any
+/// loses, and the megawatts that go up into a ton of it for it to last twice as long.
+const WEARS: f32 = 8.;
+const FRAYS: f32 = 0.6;
+const BEARS_UP: f32 = 30.;
 /// Metres it hangs over open ground, over what stands there, and how fast it finds its height.
 const HANGS: f32 = 9.5;
 const CLEARS: f32 = 3.;
 const CLIMBS: f32 = 2.;
 /// Metres past its rim from where what goes up still goes into it, and how much harder than by its weight that holds it
 /// over the place: what rushes up draws in the air about it.
-const DRAWS: f32 = 6.;
+const DRAWS: f32 = 2.;
 const KEEPS: f32 = 4.;
 /// Two whose middles are nearer than this part of both their widths are one.
 const MEETS: f32 = 0.65;
@@ -163,9 +168,9 @@ impl Clouds {
     }
 
     /// How hard it rains out of them on a thing, on how many square metres of it, and how much is left there of the air a fire
-    /// on it wants, 0..1. What burns under something else gets a part of it: a fire makes a way for it.
+    /// on it wants, 0..1. What burns or glows under something else gets a part of it: a fire makes a way for it.
     pub(crate) fn falls_on(&self, th: &Thing) -> (f32, f32, f32) {
-        let seen = if th.place.burn > 0. { th.sky.max(THROUGH[0] * th.place.area) } else { th.sky };
+        let seen = if th.place.burn > 0. || th.place.temp > GLOWS { th.sky.max(THROUGH[0] * th.place.area) } else { th.sky };
         let hard = if seen > 0. { self.wets(th.pos[0], th.pos[2]) } else { 0. };
         if hard <= 0. { return (0., th.sky, 1.); }
         (hard, seen, 1. / (1. + DROWNS * hard * if th.sky > 0. { 1. } else { THROUGH[1] }))
@@ -230,11 +235,11 @@ impl World {
             c.at[1] += (high - c.at[1]).clamp(-CLIMBS * dt, CLIMBS * dt);
             let came = std::mem::take(&mut c.warm) * 0.001;
             c.churn += (came / dt - c.churn) * (0.5 * dt);
-            let (wet, dry) = (crate::math::cbrt(c.water), 1.4 - sky.humid);
-            let lost = ((WEARS[0] + WEARS[1] * wet * wet) * dry * dt).min(c.water);
+            let lasts = WEARS * (1. + 1000. * c.churn.max(0.) / (BEARS_UP * c.water.max(1.)));
+            let lost = ((FRAYS + c.water / lasts) * (1.4 - sky.humid) * dt).min(c.water);
+            c.soot -= ((0.01 + 0.02 * c.rain) * dt + lost / c.water.max(1e-6)).min(1.) * c.soot;
             c.water -= lost;
             air.goes_up(f64::from(lost));
-            c.soot -= (0.01 + 0.02 * c.rain) * dt * c.soot;
             c.charge += (PARTS * c.churn.max(0.).sqrt() * smooth(SOAKS[0], SOAKS[1], c.water) - LEAKS * c.charge) * dt;
             let hard = if c.water > if c.rain > 0. { DRY } else { HEAVY } { (c.water / POURS).clamp(0.4, HARDEST) } else { 0. };
             c.rain += (hard - c.rain).clamp(-dt / BEGINS, dt / BEGINS);
