@@ -2,6 +2,9 @@
 name = "world"
 version = "0.1.0"
 edition = "2021"
+description = "The rules: what everything in the world is made of, and what heat, water, electricity and force make of it."
+license = "MIT"
+repository = "https://github.com/rayson-x/pixelworld-engine"
 
 [dependencies]
 # `parallel` brings std, and with it glamx would diagonalize inertia using the platform's own acos
