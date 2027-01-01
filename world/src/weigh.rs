@@ -8,7 +8,7 @@
 //! What has no way left down to the ground is found at once, however large the block. What the rest of it carries is worked
 //! out within the step if that is soon done; else beside the world, and it gives some steps later.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use rapier3d::math::Vector as V;
 
@@ -62,6 +62,8 @@ const MOSTLY: f32 = 0.85;
 /// Metres it is seen to give when it gives as much again as it did the day it was built: a wet roof weighs a little more
 /// and is not seen to sag, a floor without its post is.
 const AS_MUCH: f32 = 0.25;
+/// Metres by which a join is seen to open in that at the most.
+const OPENS: f32 = 0.04;
 const G: f32 = 9.81 / 1000.0;
 const NOWHERE: u32 = u32::MAX;
 
@@ -670,10 +672,40 @@ impl Holds {
         let first = mostly(&first);
         let most = DROOP.min(LEANS * (high - low).length()) * ((harder - EASY) / STRAINED).clamp(0., 1.);
         let by = (most / far.max(1e-6)).min(AS_MUCH / first.max(1e-6));
-        self.droop.extend(now.into_iter().map(|(id, off, turn, _)| {
+        let mut seen: HashMap<ThingId, [V; 2]> = now.iter().map(|&(id, off, turn, _)| {
             let by = by.min(most / off.length().max(1e-6));
-            (id, off * by, turn * by)
-        }));
+            (id, [off * by, turn * by])
+        }).collect();
+        if seen.values().any(|s| s[0].length() > OPENS) { self.keep_joined(parts, &mut seen, s); }
+        self.droop.extend(now.into_iter().map(|n| (n.0, seen[&n.0][0], seen[&n.0][1])));
+    }
+
+    /// So much is made of what a frame gives that its joins would come apart to the eye, which only gave a little. From the
+    /// ground on each thing keeps to those before it that it is joined to.
+    fn keep_joined(&self, parts: &[ThingId], seen: &mut HashMap<ThingId, [V; 2]>, s: Scene) {
+        let joins = |id: ThingId| self.of(id).iter().map(|&k| &self.list[k]).filter(|h| !h.broken).map(move |h| (V::from(h.at), other_end(h, id)));
+        let goes = |[off, turn]: [V; 2], id: ThingId, at: V| s.held(id).map_or(off, |th| off + turn.cross(at - V::from(th.pos)));
+        let mut next: VecDeque<ThingId> = parts.iter().copied().filter(|&id| seen.contains_key(&id) && joins(id).any(|j| j.1.is_none())).collect();
+        let (mut met, mut done): (HashSet<ThingId>, HashSet<ThingId>) = (next.iter().copied().collect(), HashSet::new());
+        while let Some(id) = next.pop_front() {
+            let own = seen[&id];
+            // Where it is joined to them, and how far off it they are seen to be there.
+            let gaps: Vec<(V, V)> = joins(id).filter_map(|(at, o)| Some((at, match o {
+                None => V::ZERO,
+                Some(o) => goes(*seen.get(&o).filter(|_| done.contains(&o))?, o, at),
+            } - goes(own, id, at)))).collect();
+            let worst = gaps.iter().map(|g| g.1.length()).fold(0., f32::max);
+            if worst > OPENS {
+                let n = gaps.len() as f32;
+                let (at, by) = (gaps.iter().map(|g| g.0).sum::<V>() / n, gaps.iter().map(|g| g.1).sum::<V>() / n);
+                let wide = gaps.iter().map(|g| (g.0 - at).length_squared()).sum::<f32>();
+                let tips = if wide > 0.02 { gaps.iter().map(|g| (g.0 - at).cross(g.1 - by)).sum::<V>() / wide } else { V::ZERO };
+                let (mid, share) = (s.held(id).map_or(at, |th| V::from(th.pos)), 1. - OPENS / worst);
+                seen.insert(id, [own[0] + (by + tips.cross(mid - at)) * share, own[1] + tips * share]);
+            }
+            done.insert(id);
+            next.extend(joins(id).filter_map(|j| j.1).filter(|o| seen.contains_key(o) && met.insert(*o)));
+        }
     }
 
     /// A block has been worked out: is that all?

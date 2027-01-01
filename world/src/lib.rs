@@ -266,6 +266,8 @@ pub struct World {
     jolts: Vec<jolt::Jolt>,
     /// By the number of the thing.
     sways: Vec<jolt::Sway>,
+    /// How far what is loose is seen off its place with what it lies on, shifted and turned.
+    rides: std::collections::BTreeMap<ThingId, [rapier3d::math::Vector; 2]>,
     pub flow_work: Work,
     impacts: Vec<Impact>,
     passing: Vec<(ThingId, Vec<ThingId>)>,
@@ -383,6 +385,7 @@ impl World {
             folk: Default::default(),
             jolts: Vec::new(),
             sways: Vec::new(),
+            rides: Default::default(),
             flow_work: Work::default(),
             cell_cost: cells::Cost::default(),
             impacts: Vec::new(),

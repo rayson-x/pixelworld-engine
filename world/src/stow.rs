@@ -766,6 +766,7 @@ impl World {
         self.notches.clear();
         self.jolts.clear();
         self.sways.clear();
+        self.rides.clear();
         self.passing.clear();
         self.impacts.clear();
         self.touches.clear();
