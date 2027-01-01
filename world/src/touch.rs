@@ -295,6 +295,8 @@ impl World {
                     let kg = kg.clamp(0., pool.mass * 0.5);
                     pool.mass -= kg;
                     th.place.add_water(t, kg, pool.temp);
+                } else if crate::coats::clings(t, pool.stuff) {
+                    pool.mass -= th.coats(t, pool.stuff, 0.5 * pool.mass, pool.temp);
                 }
                 if stirred(&was, pool) {
                     ground.pool.mark(i);
@@ -322,7 +324,8 @@ impl World {
             // Rules 3 and 4: its own lines.
             let was = th.place.stuff;
             outside -= th.place.temp;
-            let left = turn(t, &mut th.place, sunk < 0.9, dt * fresh);
+            let left = turn(t, &mut th.place, sunk < 0.9 && th.covered < crate::melts::COVERED, dt * fresh);
+            th.covered *= crate::math::exp(-dt / crate::melts::SLIDES);
             // Cold that comes on its hot outside at once, water most of all, draws that together while the rest stays as
             // wide as it was: what cannot bend cracks. How many degrees it stands is the one thing its row says.
             th.chill += (outside.max(0.) + left.chill) * (AT_ONCE / dt).min(1.);
@@ -377,6 +380,19 @@ impl World {
                 part.area /= n as f32;
                 for at in &spots[..n] {
                     flames.extend(Flame::over(&part, *at, left.flame));
+                }
+            }
+            if let Some(of) = th.coat.as_ref().map(|c| c.stuff) {
+                let airy = sunk < 0.9 && th.covered < crate::melts::COVERED;
+                if let Some(left) = th.coat_turns(t, airy, dt * fresh) {
+                    if roofed { gas.take(t, th.pos, &left, fresh); } else { air.take(i, &left); }
+                    if left.lit { events.push(Event { what: What::Ignite, at: th.pos, size: th.place.mass, stuff: of }); }
+                }
+                if let Some(mut part) = th.coat.as_deref().copied().filter(|c| c.burn > 0.) {
+                    let (spots, n) = th.spots(0.8);
+                    part.area /= n as f32;
+                    let hot = t.get(of).lines.iter().map(|l| l.flame).fold(0., f32::max);
+                    for at in &spots[..n] { flames.extend(Flame::over(&part, *at, hot)); }
                 }
             }
             if left.became {
@@ -677,6 +693,7 @@ impl World {
                 th.hot = th.to_local([at[j][0] / most, at[j][1] / most, at[j][2] / most]);
             }
             bathe(t, &mut th.place, temp, most.min(BATHED), all, dt);
+            if let Some(c) = &mut th.coat { bathe(t, c, temp, most.min(BATHED), all, dt); }
         }
         for id in long { self.in_lengths(id); }
     }
@@ -708,8 +725,9 @@ impl World {
                     continue;
                 }
                 if let Some(i) = self.ground.at(cx, cz) {
-                    let depth = if q == Quantity::Charge { self.ground.depth(&self.table, i) } else { 0.0 };
-                    if falls || (self.ground.height[i] - at[1]).abs() <= r + 0.75 + depth {
+                    // What is liquid there reaches from its bed to its top.
+                    let over = at[1] - self.ground.height[i];
+                    if falls || (over - over.clamp(0., self.ground.depth(&self.table, i))).abs() <= r + 0.75 {
                         count += 1;
                         if let Some(run) = cells.last_mut().filter(|run| run.end == i) {
                             run.end += 1;
@@ -767,7 +785,10 @@ impl World {
         for (id, size) in hit {
             let Some(th) = self.things.get_mut(id) else { continue };
             match q {
-                Quantity::Heat => th.place.heat_patch(t, per * size, 4. * size),
+                Quantity::Heat => {
+                    th.place.heat_patch(t, per * size, 4. * size);
+                    if let Some(c) = &mut th.coat { c.heat_patch(t, per * size, 4. * size); }
+                }
                 Quantity::Water => {
                     if let Some(i) = self.ground.at(th.pos[0], th.pos[2]) {
                         self.air.steam(i, th.place.drops(t, per * size, temp, size));

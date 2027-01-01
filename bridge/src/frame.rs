@@ -392,10 +392,11 @@ fn read(sim: &World, kinds: &[Kind], th: &Thing, row: &mut Row) -> bool {
 fn read_values(sim: &World, kinds: &[Kind], th: &Thing, texels: &mut [f32; ROW * 4], fill: &mut f32) -> bool {
     let p = &th.place;
     let left = p.left();
-    let fierce = if kinds[p.stuff as usize] == Kind::Char { 0. } else { p.burn };
+    let blaze = th.blazes();
+    let fierce = if kinds[p.stuff as usize] == Kind::Char && blaze == p.burn { 0. } else { blaze };
     let mut changed = false;
     for (k, now, by) in [
-        (0, p.wet(&sim.table).min(1.), 0.02), (1, p.temp, 2.), (2, p.burn, 0.02), (3, if p.ash > 0. { 1. - left } else { 0. }, 0.01),
+        (0, th.shines(&sim.table), 0.02), (1, p.temp, 2.), (2, blaze, 0.02), (3, if p.ash > 0. { 1. - left } else { 0. }, 0.01),
         (4, left, 0.01), (5, p.charge.min(1.), 0.02), (15, fierce, 0.02),
         (16, th.hot[0] - th.origin[0], 0.02), (17, th.hot[1] - th.origin[1], 0.02), (18, th.hot[2] - th.origin[2], 0.02), (19, p.sound(), 0.01),
     ] {
@@ -529,7 +530,8 @@ impl Frame {
             t[12 + a] = at[a];
             t[20 + a] = home.map_or_else(|| row.pose[a * 4 + 3] - (0..3).map(|k| row.pose[a * 4 + k] * at[k]).sum::<f32>(), |h| h[a]);
         }
-        t[23] = row.mother.as_ref().is_some_and(|m| m.bed.is_some()) as u8 as f32;
+        // What it is cut from: 1 the ground, -1 what had melted and set where it had run to.
+        t[23] = if th.cells.as_ref().is_some_and(|c| c.is_cast()) { -1. } else { row.mother.as_ref().is_some_and(|m| m.bed.is_some()) as u8 as f32 };
         t[11] = th.place.stuff as f32;
         if th.vessel > 0. {
             t[28..32].copy_from_slice(&brim(th));

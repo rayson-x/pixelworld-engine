@@ -425,10 +425,10 @@ impl Holds {
             }
             None => match ground.at(h.at[0], h.at[2]) {
                 Some(i) => {
-                    let soil = &ground.soil[i];
-                    let strong = t.get(soil.stuff).strong;
+                    let on = ground.under_foot(t, i, h.at[1]);
+                    let strong = ground.sets_in(t, i, t.get(on.stuff).strong);
                     let bears = strong * PRESS;
-                    Firm { pulled: a.min(strong), pressed: pressed.min(bears), grip: 1. - MUD * soil.wet(t).min(1.), weak: (pressed <= bears).then_some(h.a) }
+                    Firm { pulled: a.min(strong), pressed: pressed.min(bears), grip: on.grip(t, ground, i), weak: (pressed <= bears).then_some(h.a) }
                 }
                 None => Firm { pulled: 0., pressed: 0., grip: 1., weak: None },
             },
@@ -441,7 +441,7 @@ impl Holds {
         let of = |id: ThingId| things.get(id).map_or(0., |th| t.get(th.place.stuff).friction);
         of(h.a).min(match h.b {
             Some(b) => of(b),
-            None => ground.at(h.at[0], h.at[2]).map_or(0., |i| t.get(ground.soil[i].stuff).friction),
+            None => ground.at(h.at[0], h.at[2]).map_or(0., |i| ground.under_foot(t, i, h.at[1]).rubs(t)),
         })
     }
 

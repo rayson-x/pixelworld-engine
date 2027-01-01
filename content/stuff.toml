@@ -6,7 +6,8 @@
 # conduct  传热 0..1
 # soak     一千克它能吸多少千克水（草、布吸得多，石头、铁几乎不吸）
 # seep     水渗过它有多容易 0..1
-# friction 滑动摩擦系数，不写时 0.7；液体的是河床挡它的劲，水 0.008
+# friction 滑动摩擦系数，不写时 0.7；两样东西之间按小的算。液体的是河床挡它的劲，水 0.008
+# greased  湿透了（液体：隔着薄薄一层它）还剩几成摩擦，不写时 1（不打滑）。土 0.35，粘土 0.2，油 0.12；干的一律是 friction
 # spark    导电 0..1（它身上的水会再加一些）
 # rigidity 千焦/平方米，切开一平方米截面花掉的功
 # curie  能留下磁性的温度上限（℃）
@@ -58,6 +59,7 @@ heat = 0.9
 conduct = 0.25
 soak = 0.28
 seep = 0.45
+greased = 0.35
 spark = 0.03
 strong = 30
 press = 1
@@ -134,6 +136,7 @@ heat = 0.9
 conduct = 0.3
 soak = 0.02
 seep = 0.02
+greased = 0.2
 spark = 0.01
 strong = 160
 press = 5
@@ -411,6 +414,7 @@ rigidity = 1200
 magnetic = true
 curie = 770
 phase = "solid"
+friction = 0.5
 density = 7800
 heat = 0.45
 conduct = 0.95
@@ -434,6 +438,7 @@ friction = 0.03
 heat = 2.0
 conduct = 0.2
 seep = 0.6
+greased = 0.12
 spark = 0.0
 color = [0.16, 0.12, 0.06]
 [[oil.line]]
@@ -611,6 +616,7 @@ heat = -150
 [bronze]
 rigidity = 800
 phase = "solid"
+friction = 0.5
 density = 8700
 heat = 0.38
 conduct = 0.9
@@ -631,6 +637,7 @@ heat = -180
 [copper]
 rigidity = 600
 phase = "solid"
+friction = 0.5
 density = 8900
 heat = 0.39
 conduct = 1.0

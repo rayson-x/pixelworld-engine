@@ -1422,7 +1422,11 @@ impl World {
         d.set("mass", th.mass());
         d.set("temp", p.temp);
         d.set("wet", p.wet(&sim.table).min(1.0));
-        d.set("burning", p.burn);
+        d.set("burning", th.blazes());
+        if let Some(c) = &th.coat {
+            d.set("coat", &self.names.get(c.stuff as usize).cloned().unwrap_or_default());
+            d.set("coat_kg", c.mass);
+        }
         d.set("left", p.left());
         d.set("sound", th.sound());
         d.set("charge", p.charge.min(1.0));
@@ -1721,6 +1725,7 @@ impl World {
         d.set("soil_wet", g.soil[i].wet(t));
         d.set("soil_temp", g.soil[i].temp);
         d.set("mud", g.mud(t, i));
+        d.set("frozen", g.frozen(t, i));
         d.set("cover", &StringName::from(t.get(g.cover[i].stuff).name.as_str()));
         d.set("cover_thick", g.thick(t, i));
         let (lying, lying_kg, _) = g.litter(t, i);
@@ -1733,6 +1738,7 @@ impl World {
         d.set("pool_depth", g.depth(t, i));
         d.set("ice_depth", g.ice(i));
         d.set("pool_temp", g.pool[i].temp);
+        d.set("blaze", g.blazes(i));
         let (x, z) = g.flow(t, i);
         d.set("flow", Vector3::new(x, 0., z));
         d.set("air_temp", sim.air.temp[i]);

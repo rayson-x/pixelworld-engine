@@ -310,9 +310,14 @@ impl Ground {
     /// Pascals the top of a column holds to itself with: nothing where it lies loose, less where it is wet.
     fn bond(&self, t: &Table, i: usize, top: &Bed) -> f32 {
         if top.loose {
-            return 0.;
+            return self.iced(t, i);
         }
-        own(t.get(top.stuff), self.soil[i].wet(t))
+        own(t.get(top.stuff), self.soil[i].wet(t)).max(self.iced(t, i))
+    }
+
+    /// Whether what lies loose on a column would run if it were not frozen.
+    fn stays(&self, t: &Table, i: usize) -> bool {
+        self.hard(t, i) && self.top(t, i).is_some_and(|b| b.loose) && self.stands_over(i, self.height[i], &|j| self.height[j]) > LUMP
     }
 
     /// The columns beside one: fewer than four at the edge of the world.
@@ -357,6 +362,8 @@ impl Ground {
                 }
             }
             let own = self.loose(t, f, i);
+            // What is frozen runs when it thaws.
+            if self.stays(t, i) { self.land.stopped.push(i); }
             let mut sides = [(0, 0, 0.); 8];
             let mut n = 0;
             let mut runs_now = self.land.running.remove(&i);
@@ -430,7 +437,7 @@ impl Ground {
         let stood = SETTLED * self.stands_over(i, was(i), &was);
         let sides = self.beside(i);
         let bathed = sides.iter().flatten().map(|&j| self.depth(t, j) / (top - self.height[j]).max(LUMP)).fold(0., f32::max);
-        let most = holds(self.soil[i].wet(t).max(2. * bathed)).max(stood);
+        let most = holds(self.soil[i].wet(t).max(2. * bathed)).max(stood).max(SHEER * self.iced(t, i) / weighs);
         if stands <= most {
             self.land.sheer.insert(i);
             return;
@@ -570,6 +577,7 @@ impl Ground {
                 soil.add_heat(t, lost * old);
             }
         }
+        self.covers(t, i, stuff, dy);
         self.rise(i, dy);
         let top = self.land.beds[&i].last().map_or(stuff, |b| b.stuff);
         self.skin(t, i);
@@ -976,7 +984,8 @@ impl World {
             // A pillar of it is pulled at all its length, and holds by its foot alone.
             let part = SLICE.max(g.pillar(i));
             // The firm base under a column gives way only to a pull that would tear out what is set in it.
-            if part > SLICE || up * SLICE * s.density > own(s, g.soil[i].wet(t)) / OWN {
+            let holds = own(s, g.soil[i].wet(t)).max(g.iced(t, i));
+            if part > SLICE || up * SLICE * s.density > holds / OWN {
                 g.found(t, i, part);
             }
             // What lies loose comes up as `crumbs`, or runs as `slump` has it, and packs no closer.
@@ -992,7 +1001,7 @@ impl World {
             let pry = if part > SLICE { 3. * part / g.cell * aside } else { 0. };
             if (up + pry) * kg > bond && kg > 0.01 {
                 let pull = (up * up + aside * aside).sqrt();
-                let wide = crate::clods::across(s, g.soil[i].wet(t), 1000. * t.get(g.cover[i].stuff).roots * g.thick(t, i), pull);
+                let wide = crate::clods::across(s, holds, 1000. * t.get(g.cover[i].stuff).roots * g.thick(t, i), pull);
                 if let Some(wide) = wide {
                     // As one with what grows on it, and as deep as it is wide. The plan carries no mass: the bed and
                     // the plant stay where they are until the piece that owns them is built.
@@ -1181,7 +1190,8 @@ impl World {
             if !(asleep || slow(vel, 0.1) && slow(spin, 0.2)) {
                 continue;
             }
-            if th.is_clod() && crate::clods::across(self.table.get(th.place.stuff), th.place.wet(&self.table), 0., G).is_some() {
+            let binds = |s| crate::frozen::binds(&self.table, s, &th.place);
+            if th.is_clod() && crate::clods::across(self.table.get(th.place.stuff), binds(self.table.get(th.place.stuff)), 0., G).is_some() {
                 seen.push(th.id);
                 lumps.push((std::cmp::Reverse(self.ground.land.still.get(&th.id).copied().unwrap_or(0)), th.id));
                 continue;
@@ -1233,7 +1243,7 @@ impl World {
                 !borne
             });
             let s = self.table.get(th.place.stuff);
-            let reach = (own(s, th.place.wet(&self.table)) * 2. * tall / (3. * s.density * G)).sqrt();
+            let reach = (binds(s) * 2. * tall / (3. * s.density * G)).sqrt();
             let far = hangs.iter().map(|&(p, _)| on.iter().map(|&q| V::from(p).distance(V::from(q))).fold(f32::INFINITY, f32::min)).fold(0., f32::max);
             if far > reach {
                 cracks.push((th.id, far / reach));
@@ -1314,7 +1324,7 @@ impl World {
             let (a, h) = (th.turned_back(grid.squeeze.into()), th.shape.half());
             let deep = (0..3).map(|k| a[k].abs() * 2. * h[k]).fold(0., f32::max);
             let s = self.table.get(th.place.stuff);
-            let load = deep * s.density / (own(s, th.place.wet(&self.table)) / OWN);
+            let load = deep * s.density / (crate::frozen::binds(&self.table, s, &th.place) / OWN);
             if load > 1. {
                 over.push((load, th.id));
             }

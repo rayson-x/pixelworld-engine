@@ -65,8 +65,9 @@ const CLINGS: f32 = 0.12;
 const SINKS: f32 = 0.03;
 const BROAD: f32 = 0.35;
 const SWALLOWS: f32 = 0.5;
-/// The part of what it stands on that has to be soft for a building to go down.
+/// The part of what it stands on that has to be soft for a building to go down as it stands, and for it to lean.
 const MOST: f32 = 0.6;
+const SIDE: f32 = 0.2;
 /// How much heavier it is than the earth it is of, with the water in it.
 const SODDEN: f32 = 1.2;
 
@@ -77,6 +78,8 @@ pub(crate) struct Mires {
     known: bool,
     /// How fast it ran from a column in this step, metres a second along x and z.
     runs: BTreeMap<usize, [f32; 2]>,
+    /// The columns that came to have some, or none, since what stands on them was last told.
+    turned: Vec<usize>,
 }
 
 impl Bed {
@@ -102,15 +105,16 @@ impl Ground {
 
     /// The same where it is not frozen.
     pub(crate) fn runny(&self, t: &Table, i: usize) -> f32 {
-        if self.soil[i].temp < 0. { 0. } else { self.mud(t, i) }
+        if self.hard(t, i) { 0. } else { self.mud(t, i) }
     }
 
     /// The friction by which the loose top of a column lies, if it has so much as it is, and the part of its speed it runs
     /// with. None: it does not run.
     pub(crate) fn slips(&self, t: &Table, i: usize, friction: f32) -> Option<(f32, f32)> {
+        if self.hard(t, i) { return None; }
         let deep = self.mud(t, i);
         if deep <= 0. { return Some((friction, 1.)); }
-        (self.soil[i].temp >= 0.).then(|| ((SLIPS * friction + STIFF / deep.max(0.02)).min(friction), CREEPS))
+        Some(((SLIPS * friction + STIFF / deep.max(0.02)).min(friction), CREEPS))
     }
 
     /// So much of the loose top of a column is about to run to the next.
@@ -123,7 +127,7 @@ impl Ground {
     }
 
     /// A column has mud now.
-    pub(crate) fn soggy(&mut self, i: usize) { self.land.mires.soft.insert(i); }
+    pub(crate) fn soggy(&mut self, i: usize) { if self.land.mires.soft.insert(i) { self.land.mires.turned.push(i); } }
 
     /// So many metres more of a column go soft, from the top down, as far as it is earth.
     fn goes_soft(&mut self, t: &Table, i: usize, by: f32) {
@@ -191,7 +195,7 @@ impl Ground {
         let rain = ((wet as f32 / land.max(1) as f32 - SHOWER) / (RAINED - SHOWER)).clamp(0., 1.);
         let hard = |g: &Ground, i: usize| {
             let deep = if g.pool[i].stuff == t.water && g.ice(i) <= 0. { g.depth(t, i) } else { 0. };
-            if deep <= FILM || g.soil[i].temp < 0. || g.land.hung.contains_key(&i) { return 0.; }
+            if deep <= FILM || g.hard(t, i) || g.land.hung.contains_key(&i) { return 0.; }
             let (x, z) = g.flow(t, i);
             let runs = (x * x + z * z).sqrt() * deep;
             ((deep - FILMY - PUDDLES * rain) / STANDS).max((runs - TRICKLES * (1. + 4. * rain)) / STREAMS).clamp(0., 1.)
@@ -225,19 +229,22 @@ impl Ground {
         }
         for (&j, &(deep, temp)) in &shut {
             let more = deep - UNDER - self.mud(t, j);
-            if more <= 0.01 || !softens(t.get(self.soil[j].stuff)) || self.soil[j].temp < 0. || old(self, j) { continue; }
+            if more <= 0.01 || !softens(t.get(self.soil[j].stuff)) || self.hard(t, j) || old(self, j) { continue; }
             self.steep_skin(t, j, 1., temp);
             self.goes_soft(t, j, more.min(0.5 * SOAKS * dt));
         }
         for i in soft {
             let s = self.soil[i];
-            if s.temp < 0. { continue; }
+            if self.hard(t, i) { continue; }
             if s.wet(t) < SETS {
                 self.sets_firm(t, i, f32::INFINITY);
             } else if self.depth(t, i) <= THIN && !shut.contains_key(&i) {
                 self.sets_firm(t, i, DRAINS * t.get(s.stuff).seep.sqrt() * dt);
             }
-            if !self.land.beds.get(&i).is_some_and(|b| b.iter().any(Bed::mud)) { self.land.mires.soft.remove(&i); }
+            if !self.land.beds.get(&i).is_some_and(|b| b.iter().any(Bed::mud)) {
+                self.land.mires.soft.remove(&i);
+                self.land.mires.turned.push(i);
+            }
         }
     }
 
@@ -277,7 +284,14 @@ impl Ground {
 impl World {
     /// Before the ground is seen to (`terrain`): what goes soft, what sets, and what goes down in it.
     pub(crate) fn mire(&mut self) {
-        if self.steps % LOOKS == 0 { self.ground.soak(&self.table); }
+        if self.steps % LOOKS == 0 {
+            self.ground.soak(&self.table);
+            let turned = std::mem::take(&mut self.ground.land.mires.turned);
+            if !turned.is_empty() { self.nearby.refresh(&self.ground, &self.things); }
+            for i in turned {
+                for &id in self.nearby.over(i) { if self.holds.foot(id).is_some() { self.holds.notify(id, Change::Support); } }
+            }
+        }
         if self.steps % SETTLES == 0 && !self.ground.land.mires.soft.is_empty() && !self.building.busy() { self.go_down(); }
     }
 
@@ -303,6 +317,7 @@ impl World {
             if let Some(b) = th.body { self.bodies.wake(b); }
         }
         let mut seen: BTreeSet<ThingId> = BTreeSet::new();
+        let mut leans: Vec<Vec<ThingId>> = Vec::new();
         for first in held {
             if self.holds.foot(first).is_none() || !seen.insert(first) { continue; }
             let (mut lot, mut next) = (vec![first], 0);
@@ -317,11 +332,17 @@ impl World {
                 kg += th.mass();
                 if self.holds.foot(id).is_some() { under.extend(th.columns(g).into_iter().filter(|&i| th.base() < g.height[i] + 0.1)); }
             }
-            let soft = under.iter().filter(|&&i| g.runny(t, i) > by).count();
-            if (soft as f32) < MOST * under.len() as f32 || g.bears(t, &under) >= kg / (under.len() as f32 * g.area()) { continue; }
+            let soft: BTreeSet<usize> = under.iter().copied().filter(|&i| g.runny(t, i) > by).collect();
+            let needs = kg / (under.len() as f32 * g.area());
+            if (soft.len() as f32) < MOST * under.len() as f32 {
+                // The rest holds it up: on the side that is soft it comes off the ground, and goes down there by itself.
+                if soft.len() as f32 >= SIDE * under.len() as f32 && g.bears(t, &soft) < needs { leans.push(lot); }
+                continue;
+            }
+            if g.bears(t, &under) >= needs { continue; }
             // All the rest of what it stands on bears the more for it, and gives too, if it is earth.
             let firm: Vec<usize> = under.iter().copied().filter(|&i| g.runny(t, i) <= by).collect();
-            if firm.iter().any(|&i| !softens(t.get(g.soil[i].stuff)) || g.soil[i].temp < 0.) { continue; }
+            if firm.iter().any(|&i| !softens(t.get(g.soil[i].stuff)) || g.hard(t, i)) { continue; }
             for i in firm { g.goes_soft(t, i, 1.5 * by); }
             g.yields(t, &under, by);
             for id in lot {
@@ -332,6 +353,9 @@ impl World {
                 self.nearby.moved(id);
                 self.holds.lower(id, by);
             }
+        }
+        for id in leans.into_iter().flatten() {
+            if self.holds.foot(id).is_some_and(|k| self.holds.undo(k)) { self.holds.notify(id, Change::Support); }
         }
     }
 

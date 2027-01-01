@@ -768,11 +768,8 @@ impl World {
                 bears = (bears - borne).max(0.);
             }
             let slick = match f.on.and_then(|id| self.thing(id)) {
-                Some(t) => self.table.get(t.place.stuff).friction,
-                None => self.ground.at(root.at.x, root.at.z).filter(|&i| self.ground.ice(i) > 0.).map_or(1., |i| {
-                    let p = &self.ground.pool[i];
-                    self.table.get(if p.ash > 0. { p.ash_of } else { p.stuff }).friction
-                }),
+                Some(t) => t.slides(&self.table),
+                None => self.ground.at(root.at.x, root.at.z).and_then(|i| self.ground.slick(&self.table, i)).unwrap_or(1.),
             };
             let grip = if slick < 0.3 { slick } else { GRIP };
             let steer = (want - going).clamp_length_max(grip * bears.min(1.6 * G) * STEP * (0.35 + 0.65 * s.tone));
