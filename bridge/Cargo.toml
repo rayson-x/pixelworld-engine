@@ -2,6 +2,9 @@
 name = "pixelworld"
 version = "0.1.0"
 edition = "2021"
+description = "The world as a GDExtension for Godot: the nodes World and Thing."
+license = "MIT"
+repository = "https://github.com/rayson-x/pixelworld-engine"
 
 [lib]
 crate-type = ["cdylib"]
