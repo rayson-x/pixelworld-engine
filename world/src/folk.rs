@@ -259,6 +259,10 @@ pub struct Somebody {
     alarm: Option<(V, f32)>,
     /// Kilojoules a square metre that came on each part in the last second or so, and what each held when that was last seen.
     came: Vec<[f32; 2]>,
+    /// Previous water mass and heat still owed to the inside. A restored
+    /// part first establishes its baseline. The saved units of came stay put.
+    #[serde(skip)]
+    surface: Vec<[f32; 2]>,
     /// Seconds it has been burning.
     ablaze: f32,
     lies: f32,
@@ -811,11 +815,26 @@ impl World {
         let dt = 3. * STEP;
         let rolls = s.state == State::Down && s.secs > 0.5;
         s.came.resize(s.parts.len(), [0., f32::INFINITY]);
-        for (&id, came) in s.parts.iter().zip(&mut s.came) {
+        s.surface.resize(s.parts.len(), [0.; 2]);
+        for ((&id, came), sample) in s.parts.iter().zip(&mut s.came).zip(&mut s.surface) {
             let Some(th) = self.things.get(id).filter(|t| t.limb == s.id) else { continue };
             let t = &self.table;
             let holds = th.place.warmth(t);
-            *came = [came[0] * (1. - dt) + (holds - came[1]).max(0.), holds];
+            let [water, owed] = *sample;
+            let cooler = th.sunk > 0. && self.ground.at(th.pos[0], th.pos[2]).is_some_and(|i| {
+                let pool = self.ground.pool[i];
+                t.get(pool.stuff).phase == crate::stuff::Phase::Liquid
+                    && crate::place::lights(t, kind.wears, pool.temp).is_some_and(|(need, _)| need > 0.)
+            });
+            if th.place.water > water || cooler {
+                // A rinse brings its own heat. Only the part that could
+                // also have come through the surface can light the clothing.
+                let heat = th.place.surface_heat(t, owed) / th.place.area.max(1e-3);
+                *came = [came[0] * (1. - dt) + (holds - came[1]).max(0.).min(heat), holds];
+            } else {
+                *came = [came[0] * (1. - dt) + (holds - came[1]).max(0.), holds];
+            }
+            *sample = [th.place.water, th.place.owed];
             if rolls {
                 came[0] = 0.;
                 if th.place.temp > 90. { self.things.get_mut(id).unwrap().place.temp -= 170. * dt; }
@@ -827,6 +846,7 @@ impl World {
                 let p = &mut self.things.get_mut(id).unwrap().place;
                 p.kindle(&self.table, 0.55 * flame);
                 *came = [0., p.warmth(&self.table)];
+                *sample = [p.water, p.owed];
             }
         }
     }
@@ -934,6 +954,8 @@ impl World {
         self.folk.next += 1;
         s.id = self.folk.next;
         s.parts = s.parts.iter().map(|&p| to(p).unwrap_or(ThingId::MAX)).collect();
+        s.surface.clear();
+        for came in &mut s.came { came[1] = f32::INFINITY; }
         for (k, &part) in s.parts.iter().enumerate() {
             let Some(th) = self.things.get_mut(part).filter(|th| th.limb != 0) else { continue };
             th.limb = s.id;

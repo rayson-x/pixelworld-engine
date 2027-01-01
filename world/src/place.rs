@@ -498,6 +498,18 @@ impl Place {
     /// Kilojoules it holds on each square metre of it, over nothing.
     pub(crate) fn warmth(&self, t: &Table) -> f32 { (self.temp * self.cap(t) - self.owed) / self.area.max(1e-3) }
 
+    /// Maximum heat a flame or a hot patch could have given the outside.
+    /// Heating a whole face gives the largest ratio of heat received to
+    /// heat still owed. Allow for a little of the debt spreading inward
+    /// (evens) between readings. Warming the whole body adds no debt.
+    pub(crate) fn surface_heat(&self, t: &Table, before: f32) -> f32 {
+        let growth = self.owed - before;
+        if growth <= 0. { return 0.; }
+        let part = self.scorches(t);
+        if part >= 1. { return f32::INFINITY; }
+        growth * (part / (1. - part)) * 1.05
+    }
+
     /// Something thin on it is ablaze: its outside is as hot as that.
     pub(crate) fn kindle(&mut self, t: &Table, temp: f32) {
         let more = (temp - self.temp).max(0.);
