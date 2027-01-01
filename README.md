@@ -59,7 +59,8 @@ w.give(&"heat", post.position, 0.5, 400.0)   # kilojoules; the rest is up to the
 
 To draw it, read `w.near()` and `w.thing()` for a few things as the example does, `w.frame()` for thousands of them, and
 `w.texture()` for the ground. Every function says what it does above its `#[func]` in
-[`bridge/src/lib.rs`](bridge/src/lib.rs).
+[`bridge/src/lib.rs`](bridge/src/lib.rs). [`WORLD.md`](WORLD.md) (in Chinese) tells how the world is worked out: the rules, what
+there is in it, the order of a step, its limits, which call is for what, and how to add to it.
 
 ## Other platforms
 
@@ -88,7 +89,7 @@ MPL-2.0.
 - **地能挖、能打洞、能掀起来、能淹**，还有河、坝、铁水、泥、雪、天气和雷。
 - **同样的操作永远得到同样的世界**：玩过的一局能录下来重放。
 
-`world/` 是纯 Rust 的规则，不认识 Godot；`bridge/` 是接进 Godot 的一层，只有 `World` 和 `Thing` 两个节点。
+`world/` 是纯 Rust 的规则，不认识 Godot；`bridge/` 是接进 Godot 的一层，只有 `World` 和 `Thing` 两个节点。世界怎么算、哪个函数做什么、怎么往里加，见 [`WORLD.md`](WORLD.md)。
 
 先跑 `./build.sh` 编出这台机器用的库，把 `addon/pixelworld` 拷进 `example/addons/`，先 `godot --headless --path example --import` 一次（它报的那句错是登记之前的），再 `godot --path example` 就能玩小样：一座小屋、
 一个池塘，拿铁球砸、加热、泼水、落雷、爆炸。用到自己的游戏里，把 `addon/pixelworld`（连同 `bin/`）拷进工程的 `addons/` 就行，用法见上面那段代码。

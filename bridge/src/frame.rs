@@ -1,7 +1,33 @@
 //! The frame packet: everything the picture needs to know about things, in a handful of buffers it takes once a
 //! frame. A row for each thing (how it is), a store of shapes (what they look like, in runs of 32
 //! triangles), and for each way of drawing one list of runs to draw, each with the pose of its thing.
-//! WORLD.md §6 has the layout; whoever draws the world reads it there.
+//!
+//! What `World.frame` hands over. A key whose content has not changed is not there.
+//!
+//!   lists   18 lists of instances, each the buffer of a `MultiMesh` with colours and custom data. One for each `Way` of what
+//!           the camera sees, in the order they stand there, and the same again for what is out of sight and may still throw
+//!           a shadow into it. Null: as it was.
+//!   ranges  only after `frame_ranges(true)`: [list, byte offset, bytes, …] for lists that kept their length
+//!   shapes, rows    [layer, bytes, …] for the layers of the two stores that have changed
+//!   gone    x, z and how far about it, where something has just gone: what is left of it lies on the ground there
+//!   burn    how much light what burns throws on the ground, by squares of two metres
+//!   blobs   liquid in the air that is a body of it, twelve numbers each (`blobs` in `lib.rs`)
+//!
+//! An instance: 12 numbers of its pose (3 x 4), then 8:
+//!   a run of triangles    0 0 0 1, row, run, 0, 0
+//!   a voxel               its middle x y z, how much of it is left, row, run, one bit for each face that is bare, 0
+//!   a crumb (`Chip`)      how it goes x y z, how wet, stuff, °C, a number of its own 0..1, 0 a crumb or 1 a drop of liquid;
+//!                         2: water that drips, and where the °C stand 1 in the thick of it, 0 at its side
+//!
+//! A run: 96 vertices of 8 numbers, place x y z, u v, which way it faces, second u v, tint; 16 runs a layer. The last three are
+//! packed (`skin.rs`: `facing`, `spare`, `tint`).
+//!
+//! A row: 8 texels for each thing, 256 rows a layer.
+//!   0  how wet it looks, °C, how hard it burns, charred        1  how much is left, charge, its own number, 0 box 1 rod 2 ball
+//!   2  size of the whole it belongs to, its stuff              3  where it sits in that, how hard it flames
+//!   4  the spot flames reach hardest, how sound it still is    5  where the whole stood; 1 cut from the ground, -1 set from a melt
+//!   6  size of a voxel of it, layer of its skin + 64 x layer of its breaks
+//!   7  the water in a vessel (`brim`); of leaves the last: how withered
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;

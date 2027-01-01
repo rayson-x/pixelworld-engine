@@ -1,5 +1,22 @@
-//! What the world looks like from outside: pictures of the ground, one number per cell and channel.
-//! This is the table in WORLD.md §6, and the only place that packs it.
+//! What the world looks like from outside: pictures of the ground, one number per cell and channel. Nothing else packs
+//! them. Cells lie row by row, and each has four channels:
+//!
+//!   height  R metres, without the ice on it
+//!           G stuff of the soil; 0.125 more: loose earth on top; 0.25 more: it ends on the face of a cut
+//!           B stuff of the cover     A stuff of the pool
+//!   cover   R how thick, 0..1        G how hard it burns     B wet     A charred
+//!   pool    R metres deep, ice and all     G °C     B the share of it that is ice; below 0: it has set and is no ice
+//!           A metres of snow; below 0: on what stands over the ground
+//!   soil    R wet     G °C     B straw in it; below 0: mud, 1 is 0.15 m deep     A charge
+//!   air     R °C      G smoke  B damp, of all it can hold    A glow of flames
+//!   wind    R, G metres a second along x, z     B how gusty     A how far plants lie over along z
+//!   flow    R, G how the water goes along x, z  B how much of the sky it sees
+//!           A what swims on it: its stuff, and after the point how thick, 1 is 3 cm
+//!   plant   R how green     G stuff of the litter    B kilograms of it a square metre    A how far plants lie over along x
+//!   caves   R 1: a hollow comes out here; 2 more: a hand holds it up     G daylight in it     B, A hollow from, to, metres
+//!
+//! Besides these there are `seam` and `seams`, the cuts in the ground (`World::seams`), `ride` and `rides`, the plants that
+//! went off with their ground (`World::rides`), and `print`, what is pressed into the snow, finer than a cell (`drift`).
 
 use crate::air::holds;
 use crate::pace::{AIR, LAND, WATER};

@@ -169,7 +169,7 @@ void fragment() { ALBEDO = COLOR.rgb; ROUGHNESS = 0.9; EMISSION = vec3(1.0, 0.25
 	return many
 
 
-## The ground and the water, straight from the maps the world keeps (`texture`, WORLD.md).
+## The ground and the water, straight from the maps the world keeps (`texture`; world/src/view.rs says what is in them).
 func _ground() -> void:
 	var size := Vector2(w.cells) * w.cell_size
 	for water in [false, true]:

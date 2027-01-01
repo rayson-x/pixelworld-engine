@@ -3,7 +3,7 @@ resolver = "2"
 members = ["world", "bridge"]
 exclude = ["third"]
 
-# Three calls in it changed, so that every machine works out the same (WORLD.md §3).
+# Three calls in it changed, so that every machine works out the same (WORLD.md, the rules).
 [patch.crates-io]
 glamx = { path = "third/glamx" }
 

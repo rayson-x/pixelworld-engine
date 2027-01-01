@@ -19,7 +19,7 @@
 #   flail   站不稳、着火、扑腾的时候乱挥多少度
 #   foot    true：这一节踩地，站着的时候跨过地上的东西
 #   vital   伤在这里算几倍，不写时 1
-#   look    占位的画面用哪种颜色（game/view/limbs.gd）
+#   look    给画面的一个词：这一节穿的是哪种（`folk_kinds` 里读得到），规则不看
 
 [person]
 stuff = "flesh"

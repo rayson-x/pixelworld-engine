@@ -1,4 +1,4 @@
-//! The smaller the cheaper (WORLD.md §10). There is room for so many loose bodies on their way at a time; past that what
+//! The smaller the cheaper. There is room for so many loose bodies on their way at a time; past that what
 //! breaks goes to fewer and larger pieces, and the least of what has broken goes a grade down: to rubble where it lies, and
 //! to crumbs, which come down and are rubble, where it flies. Nothing is lost on the way: its kilograms, its water, its heat.
 use crate::breaks::Knock;

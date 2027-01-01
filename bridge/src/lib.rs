@@ -1,6 +1,6 @@
 //! The world inside Godot. Two nodes and nothing else: `World` owns the Rust world and steps it; a `Thing`
 //! is one body of that world, placed by a scene and moved by the world. Everything a scene or a view may
-//! ask is a method, property or signal here; the contract is WORLD.md §5–§7.
+//! ask is a method, property or signal here; WORLD.md says which are for what.
 
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
@@ -1479,7 +1479,7 @@ impl World {
     }
 
     /// The frame packet: what changed about things since this was last asked, ready for the graphics card.
-    /// `seconds` since then. WORLD.md §6 has its layout. `all` gives every layer of the stores again. Only what
+    /// `seconds` since then. Its layout is at the head of `frame.rs`. `all` gives every layer of the stores again. Only what
     /// is inside the planes of `frustum` (`Camera3D.get_frustum()`) is listed, and what the light, running
     /// along `light`, might throw a shadow from; no planes: everything.
     #[func]
@@ -1543,7 +1543,7 @@ impl World {
 
     /// One picture of the ground, kept up to date every step of the world: "height", "cover", "pool",
     /// "soil", "air", "wind"; the cuts in it: "seam", "seams"; the plants that went off with their ground:
-    /// "ride", "rides". See WORLD.md §6 for the channels.
+    /// "ride", "rides"; what presses into the snow: "print". The channels are at the head of `world/src/view.rs`.
     #[func]
     fn texture(&mut self, name: StringName) -> Option<Gd<ImageTexture>> {
         let name = name.to_string();
