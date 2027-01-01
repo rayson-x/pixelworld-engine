@@ -51,7 +51,7 @@ const RIPS: f32 = 2.;
 /// How much of its swing a frame loses, as a share of what would stop it at once. No more than so far, metres, it is seen to
 /// swing; and what swings less than so far, or so many metres a second, is at rest.
 const LOSES: f32 = 0.12;
-const SWINGS: f32 = 0.5;
+pub(crate) const SWINGS: f32 = 0.5;
 /// What droops does so as slowly as this, and by less than so many metres it is not seen.
 const GIVING: f32 = 5.;
 const SEEN: f32 = 0.006;
@@ -133,6 +133,7 @@ impl World {
     /// Every blow of this step, block by block.
     pub(crate) fn run_jolts(&mut self) {
         self.swing_on();
+        self.ride_on();
         if self.jolts.is_empty() {
             return;
         }
@@ -234,6 +235,31 @@ impl World {
         self.sways = sways;
     }
 
+    /// What is loose and lies on something that is seen off its place is seen to go with that, and what lies on it in turn.
+    fn ride_on(&mut self) {
+        /// The share of what it is behind by that it makes up for in a step, and how much is not seen.
+        const CATCHES: f32 = 0.15;
+        const CLOSE: f32 = 0.01;
+        if self.sways.is_empty() && self.rides.is_empty() { return; }
+        let seen = |id: ThingId| match self.sways.binary_search_by_key(&id, |s| s.id) {
+            Ok(i) => Some(self.sways[i].off.map(|v| v * (SWINGS / self.sways[i].off[0].length().max(1e-6)).min(1.))),
+            Err(_) => self.rides.get(&id).copied(),
+        };
+        let mut now: std::collections::BTreeMap<ThingId, [V; 2]> = self.rides.keys().map(|&id| (id, [V::ZERO; 2])).collect();
+        for (id, on, share) in self.bodies.borne_by() {
+            let (Some([off, turn]), Some(a), Some(b)) = (seen(on), self.thing(id), self.thing(on)) else { continue };
+            let goal = now.entry(id).or_default();
+            goal[0] += (off + turn.cross(V::from(a.pos) - V::from(b.pos))) * share;
+            goal[1] += turn * share;
+        }
+        now.retain(|id, goal| {
+            let was = self.rides.get(id).copied().unwrap_or_default();
+            if was[0].distance(goal[0]) > CLOSE { for k in 0..2 { goal[k] = was[k] + (goal[k] - was[k]) * CATCHES; } }
+            goal[0].length() > STILL && self.thing(*id).is_some_and(|th| th.free)
+        });
+        self.rides = now;
+    }
+
     /// What was weighed again gives where it lost something that held it, and no longer where it has it back.
     pub(crate) fn droop_on(&mut self) {
         if self.holds.droop.is_empty() { return; }
@@ -280,6 +306,7 @@ impl World {
             let one = all.entry(id).or_insert((V::ZERO, V::ZERO));
             *one = (one.0 + off, one.1 + turn);
         }
+        all.extend(self.rides.iter().map(|(&id, r)| (id, (r[0], r[1]))));
         all.into_iter().map(|(id, (off, turn))| (id, off.into(), turn.into()))
     }
 

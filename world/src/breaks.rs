@@ -1069,6 +1069,12 @@ impl World {
             if self.things.get(ids[0]).is_some() { self.as_one(ids); }
             return;
         }
+        for &id in ids {
+            for k in self.holds.of(id).to_vec() {
+                let h = &self.holds.list[k];
+                if !h.broken && h.b.is_some_and(|b| self.reaches([h.a, b], h.on_a) == Some(false)) { self.holds.sever(k, 1.); }
+            }
+        }
         // Everything in it is taken off again below.
         let mut waiting = std::mem::take(&mut self.waiting);
         waiting.resize(self.things.span(), false);
