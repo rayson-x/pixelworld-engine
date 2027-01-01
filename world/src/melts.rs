@@ -128,6 +128,8 @@ pub(crate) struct Melts {
     films: BTreeMap<usize, Film>,
     /// Kilograms of what sets in the cold on a column, as they were last looked at (`lumps`).
     pub lay: BTreeMap<usize, f32>,
+    /// Kilograms that sank in under what burns in a block and have not gone off yet (`boils_over`).
+    under: BTreeMap<[usize; 2], f32>,
 }
 
 impl Melts {
@@ -387,6 +389,7 @@ impl World {
     pub(crate) fn melt(&mut self, dt: f32) {
         let _work = crate::trace::work(crate::trace::Ground, "melts", 0);
         self.ground.push_in(&self.table);
+        self.boils_over();
         self.hiss();
         self.in_the_heat(dt);
         self.clouds();
@@ -800,6 +803,96 @@ impl World {
             let p = &g.pool[i];
             if p.temp < BRIGHT || p.stuff == NONE || g.depth(t, i) + g.ice(i) < 0.3 * PIECE { continue; }
             each(g.center(i), ((p.temp - BRIGHT) / 640.).min(1.2));
+        }
+    }
+}
+
+// ── what sinks into a liquid that burns ──
+//
+// A liquid that burns and is lighter than what comes to it lets that through. Hotter than that boils at it turns to steam
+// under it all at once, and the steam throws up what burns over it: it comes down burning and lights what it comes down on.
+// The more came in the more is thrown, and the farther. What falls drop by drop is gone before it gets under (`DROPS`).
+
+/// Of what came in under it the part that goes off at once, and the part of the heat there that goes into that.
+const FLASHES: f32 = 0.35;
+const SCALDS: f32 = 0.6;
+/// Kilograms thrown up by each kilogram of steam, no more than such a part of what is there, and how heavy one splash is.
+const TOSSES: f32 = 9.;
+const SPILLS: f32 = 0.55;
+const SPLASH: f32 = 0.16;
+/// Metres per second that a kilogram of steam throws it at.
+const TOSSED: f32 = 5.2;
+/// Of what is thrown up the part that burns in the air as a ball of fire, where the table says what that gives off.
+const FLARES: f32 = 0.06;
+
+impl World {
+    fn boils_over(&mut self) {
+        let (g, t) = (&mut self.ground, &self.table);
+        if g.melts.met.is_empty() { return; }
+        // Where, how much came, what it came to, how hot that is, and what boils.
+        let mut blocks: BTreeMap<[usize; 2], (Vec<usize>, f32, StuffId, f32, StuffId, f32)> = BTreeMap::new();
+        let w = g.w;
+        g.melts.met.retain(|m| {
+            let on = t.get(m.on);
+            let burning = on.lines.iter().find(|l| l.over && l.air && l.heat > 0.).filter(|l| liquid(t, m.on) && m.on_temp > l.at);
+            let goes = burning.is_some() && on.density < t.get(m.came).density
+                && boils(t, m.came, m.temp).is_some_and(|b| b.0 + SEARS < m.on_temp);
+            if goes {
+                let b = blocks.entry([m.i / w / SIDE, m.i % w / SIDE]).or_insert((Vec::new(), 0., m.on, 0., m.came, m.temp));
+                if b.2 == m.on && b.4 == m.came {
+                    (b.1, b.3) = (b.1 + m.kg, b.3.max(m.on_temp));
+                    if !b.0.contains(&m.i) { b.0.push(m.i); }
+                }
+            }
+            !goes
+        });
+        for (block, (columns, came, on, hot, cold, was)) in blocks { self.spits(block, &columns, came, [on, cold], [hot, was]); }
+        if self.ticks % 20 == 0 { self.ground.melts.under.retain(|_, kg| { *kg *= 0.5; *kg > 0.05 }); }
+    }
+
+    fn spits(&mut self, block: [usize; 2], columns: &[usize], came: f32, [on, cold]: [StuffId; 2], [hot, was]: [f32; 2]) {
+        let (g, t) = (&mut self.ground, &self.table);
+        let waits = g.melts.under.entry(block).or_default();
+        *waits += came;
+        // Steam keeps the two apart for a moment: what comes meanwhile gathers under it.
+        if g.melts.apart.contains_key(&block) { return; }
+        let came = std::mem::take(waits);
+        g.melts.under.remove(&block);
+        let Some((at, cost, gas)) = boils(t, cold, was) else { return };
+        // All of it in that block takes part.
+        let (rows, side) = (block[0] * SIDE..((block[0] + 1) * SIDE).min(g.h), block[1] * SIDE..((block[1] + 1) * SIDE).min(g.w));
+        let lot: Vec<usize> = rows.flat_map(|z| side.clone().map(move |x| (z, x))).map(|(z, x)| z * g.w + x).filter(|&i| g.there(i, on) > 0.).collect();
+        let burns: f32 = lot.iter().map(|&i| g.there(i, on)).sum();
+        let wet: f32 = lot.iter().map(|&i| g.there(i, cold)).sum();
+        let heat = SCALDS * burns * t.get(on).heat * (within(t, on, hot) - at).max(0.);
+        let steam = (FLASHES * came).min(heat / cost).min(0.8 * wet);
+        if steam < 0.02 || burns <= 0. { return; }
+        for &i in &lot {
+            let part = g.there(i, cold) / wet.max(1e-6);
+            if part > 0. { g.loses(t, i, cold, steam * part); }
+        }
+        let mid = columns.iter().map(|&i| V::from(g.center(i)) + V::Y * g.depth(t, i)).sum::<V>() / columns.len() as f32;
+        let goes = (TOSSES * steam).min(SPILLS * burns);
+        for &i in &lot { let part = g.there(i, on) / burns; g.loses(t, i, on, goes * part); }
+        let raw = t.get(on).lines.iter().find(|l| l.over && l.heat > 0.).map_or(NONE, |l| t.get(l.into).raw);
+        let wait = (6. + 8. * self.rand()) as u8;
+        self.ground.melts.apart.insert(block, wait);
+        self.events.push(Event { what: What::Quench, at: mid.into(), size: (12. * steam).min(60.), stuff: on });
+        for k in 0..3 { self.gas.let_out([mid.x, mid.y + 0.3 + 0.5 * k as f32, mid.z], gas, HANGS * steam / 3., at + 40.); }
+        let flares = if raw == NONE { 0. } else { FLARES * goes };
+        if flares > 0. { for k in 0..3 { self.gas.let_out([mid.x, mid.y + 0.5 + 0.6 * k as f32, mid.z], raw, flares / 3., hot); } }
+        self.let_loose(mid + V::Y * 0.3, (0.3 * PUSHES * steam * cost).min(0.3 * MOST), cold);
+        let fast = (TOSSED * crate::math::cbrt(steam)).clamp(2.2, 9.);
+        let n = ((goes / SPLASH).ceil() as usize).clamp(4, 40);
+        for k in 0..n {
+            let [a, r, u, j]: [f32; 4] = std::array::from_fn(|_| self.rand());
+            let (sin, cos) = crate::math::sin_cos(a * std::f32::consts::TAU);
+            let from = self.ground.center(lot[(j * lot.len() as f32) as usize % lot.len()]);
+            let out = fast * (0.15 + 0.6 * r);
+            self.spray.push(Spray {
+                at: [from[0], mid.y + 0.1, from[2]], vel: [cos * out, fast * (0.5 + 0.5 * u), sin * out],
+                kg: (goes - flares) / n as f32, stuff: on, temp: hot, wet: 0., seed: number((j * 65536.) as usize, k),
+            });
         }
     }
 }
