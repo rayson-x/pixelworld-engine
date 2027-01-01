@@ -19,9 +19,11 @@ pub(crate) const SOGGY: f32 = 0.004;
 /// Steps of the world from one look at what is soaked to the next, and from one sinking of what stands in it to the next.
 const LOOKS: u64 = 30;
 const SETTLES: u64 = 6;
-/// Metres a second earth that lets all water through goes soft downwards, and how deep at most.
+/// Metres a second earth that lets all water through goes soft downwards, under how many metres of mud it does so half as
+/// fast, and how deep at most.
 const SOAKS: f32 = 0.12;
-const DEEPEST: f32 = 0.8;
+const HALVES: f32 = 0.2;
+const DEEPEST: f32 = 0.6;
 /// How many times as fast as a film sinks in, much water gets into the skin.
 const PRESSES: f32 = 60.;
 /// Metres of water on earth that do not soak it, and how many more do so with all they can.
@@ -58,9 +60,11 @@ const CARRIES: f32 = 0.15;
 const ROOTS: f32 = 0.25;
 /// The part of its speed against the mud a loose thing on it loses in a step.
 const CLINGS: f32 = 0.12;
-/// Metres a second that what is heavy goes down in it, and how wide at least that has to be.
-const SINKS: f32 = 0.05;
+/// Metres a second that what is heavy goes down in it, how wide at least that has to be, and how deep it goes: under that
+/// the earth is firm.
+const SINKS: f32 = 0.03;
 const BROAD: f32 = 0.35;
+const SWALLOWS: f32 = 0.5;
 /// The part of what it stands on that has to be soft for a building to go down.
 const MOST: f32 = 0.6;
 /// How much heavier it is than the earth it is of, with the water in it.
@@ -206,7 +210,8 @@ impl Ground {
             sinks(t, area, &mut self.pool[i], &mut self.soil[i], PRESSES * hard * dt);
             let soil = &self.soil[i];
             if soil.wet(t) < 0.9 { continue; }
-            self.goes_soft(t, i, SOAKS * t.get(soil.stuff).seep.sqrt() * hard * dt);
+            let slower = 1. + self.mud(t, i) / HALVES;
+            self.goes_soft(t, i, SOAKS * t.get(soil.stuff).seep.sqrt() * hard * dt / slower);
         }
         // And it gets in from the side: under what stands there and keeps it off, and under the sward of a slope.
         let soft: Vec<usize> = self.land.mires.soft.iter().copied().collect();
@@ -264,7 +269,8 @@ impl Ground {
         for j in under.iter().flat_map(|&i| self.beside(i)).flatten().filter(|j| !under.contains(j)) { (high, n) = (high + self.height[j], n + 1); }
         let low = under.iter().map(|&i| self.height[i]).sum::<f32>() / under.len().max(1) as f32;
         let heavy = under.first().map_or(0., |&i| t.get(self.soil[i].stuff).density * SODDEN);
-        (high / n.max(1) as f32 - low).max(0.) * heavy
+        let deep = (high / n.max(1) as f32 - low).max(0.);
+        if deep < SWALLOWS { deep * heavy } else { f32::INFINITY }
     }
 }
 
