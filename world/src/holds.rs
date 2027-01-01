@@ -217,6 +217,13 @@ impl Holds {
         }
     }
 
+    /// A thing went, with all it is joined to: every point of it is now where `to` says.
+    pub(crate) fn shift(&mut self, id: ThingId, to: &dyn Fn([f32; 3]) -> [f32; 3]) {
+        for &k in self.of.get(id as usize).into_iter().flatten() {
+            if self.list[k].a == id { self.list[k].at = to(self.list[k].at); }
+        }
+    }
+
     /// A changed surface can cut a foot off, but filling a hole does not glue a broken foot back on.
     pub(crate) fn refit_foot(&mut self, th: &Thing, ground: &Ground) {
         let Some(k) = self.foot(th.id) else { return };

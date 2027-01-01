@@ -28,6 +28,8 @@ const SKIN: f32 = 6.;
 const LAST: f32 = 0.002;
 /// And of what burnt where it stood so much is held by the roots and the stubble: there it stays black.
 const STUBBLE: f32 = 0.03;
+/// Kilograms at once that are no flakes any more but fall as a clump: a shovel of it.
+const CLUMP: f32 = 0.6;
 /// Kilograms: less than this does not part on its way.
 const WHOLE: f32 = 0.03;
 /// Parcels that go up in one tick, near enough, and no more in the air for that than so many.
@@ -108,7 +110,7 @@ impl Wafts {
 
     /// What the wind does to a light crumb that flies, in metres per second squared: it takes it along, and bears it.
     pub(crate) fn bears(&self, t: &Table, g: &Ground, air: &Air, p: &Spray) -> V {
-        let line = lofts(t, p.stuff) * (1. + p.wet);
+        let line = lofts(t, p.stuff) * (1. + p.wet) * (1. + (p.kg / CLUMP).min(3.));
         let Some(i) = g.at(p.at[0], p.at[2]).filter(|_| line.is_finite()) else { return V::ZERO };
         let [x, z] = self.wind(g, air, i, (p.at[1] - g.height[i]).max(0.));
         let pulls = 9.81 / line;

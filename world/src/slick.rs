@@ -46,9 +46,10 @@ impl Ground {
 }
 
 impl Thing {
-    /// Its own friction, as wet as it is.
+    /// Its own friction, as wet as it is, and with what clings to it.
     pub(crate) fn slides(&self, t: &Table) -> f32 {
-        t.get(self.place.stuff).friction * left(t, self.place.stuff, self.place.wet(t))
+        let oiled = self.coat.as_ref().map_or(1., |c| 1. - (1. - t.get(c.stuff).greased) * self.coated());
+        t.get(self.place.stuff).friction * left(t, self.place.stuff, self.place.wet(t)) * oiled
     }
 }
 
