@@ -901,8 +901,10 @@ const SPILLS: f32 = 0.55;
 const SPLASH: f32 = 0.16;
 /// Metres per second that a kilogram of steam throws it at.
 const TOSSED: f32 = 5.2;
-/// Of what is thrown up the part that burns in the air as a ball of fire, where the table says what that gives off.
-const FLARES: f32 = 0.06;
+/// Of what is thrown up the part that burns in the air as a ball of fire, where the table says what that gives off. And of
+/// the steam the part that hangs there as a cloud: the rest is driven off.
+const FIREBALL: f32 = 0.12;
+const VEILS: f32 = 0.15;
 
 impl World {
     fn boils_over(&mut self) {
@@ -957,8 +959,9 @@ impl World {
         let wait = (6. + 8. * self.rand()) as u8;
         self.ground.melts.apart.insert(block, wait);
         self.events.push(Event { what: What::Quench, at: mid.into(), size: (12. * steam).min(60.), stuff: on });
-        for k in 0..3 { self.gas.let_out([mid.x, mid.y + 0.3 + 0.5 * k as f32, mid.z], gas, HANGS * steam / 3., at + 40.); }
-        let flares = if raw == NONE { 0. } else { FLARES * goes };
+        for k in 0..3 { self.gas.let_out([mid.x, mid.y + 0.3 + 0.5 * k as f32, mid.z], gas, VEILS * steam / 3., at + 40.); }
+        for &i in &lot { self.air.steam(i, (1. - VEILS) * steam / lot.len() as f32); }
+        let flares = if raw == NONE { 0. } else { FIREBALL * goes };
         if flares > 0. { for k in 0..3 { self.gas.let_out([mid.x, mid.y + 0.5 + 0.6 * k as f32, mid.z], raw, flares / 3., hot); } }
         self.let_loose(mid + V::Y * 0.3, (0.3 * PUSHES * steam * cost).min(0.3 * MOST), cold);
         let fast = (TOSSED * crate::math::cbrt(steam)).clamp(2.2, 9.);
