@@ -188,8 +188,9 @@ impl World {
     pub(crate) fn things_meet(&mut self) {
         let _work = crate::trace::work(crate::trace::Things, "things_meet", 0);
         let mut down = self.swept().into_iter().peekable();
-        let World { table, ground, air, sky, things, events, flames, holds, spray, pace, gas, shades, .. } = self;
+        let World { table, ground, air, sky, clouds, things, events, flames, holds, spray, pace, gas, shades, .. } = self;
         let t = &*table;
+        let rains = clouds.rains();
         // The ticks each was looked at for. 0: not in this one.
         let mut looked = std::mem::take(&mut self.looked);
         looked.clear();
@@ -224,7 +225,8 @@ impl World {
             let roofed = World::roofed(ground, shades, &th, i);
             let gust = if moving || roofed && th.free { None } else { th.gust(air, i, if air.drawn(at) { f32::INFINITY } else { wind2 }, t) };
             let blown = gust.is_some() || th.wind.is_some();
-            let stirs = moving || blown || th.spent
+            let (shower, seen, airs) = if rains { clouds.falls_on(&th) } else { (0., th.sky, 1.) };
+            let stirs = moving || blown || th.spent || shower > 0.
                 || runs_there[at] && (th.sunk > 0. || !ground.pool[i].is_empty())
                 || th.vessel > 0. && th.sky > 0. && sky.wets() > 0.;
             let (schedule, place) = th.schedule();
@@ -263,18 +265,20 @@ impl World {
 
             // The sky: sun and rain land on what it sees of the thing.
             let mut steam = 0.0;
-            if th.sky > 0.0 {
+            if seen > 0.0 {
                 th.place.add_heat(t, sun * th.sky);
-                steam = th.place.drops(t, rain * th.sky, weather.temp, th.sky);
+                let (rain, out) = (rain * th.sky, RAIN * shower * dt * seen);
+                steam = th.place.drops(t, rain + out, if shower > 0. { sky.rain_temp().max(1.) } else { weather.temp }, seen);
                 air.steam(i, steam);
-                fell += rain * th.sky;
-                th.shed(t, rain * th.sky - steam, th.sky * dt);
-                th.sway.pelt = th.sway.pelt.max(sky.wets() * (th.sky / th.foot().max(1e-3)).min(1.));
+                fell += rain;
+                clouds.owed += out;
+                th.shed(t, rain + out - steam, seen * dt);
+                th.sway.pelt = th.sway.pelt.max((sky.wets() + shower).min(1.) * (th.sky / th.foot().max(1e-3)).min(1.));
             }
             // The air around it.
             let foot = th.foot();
             air.meet(t, &mut th.place, i, 1.0 - sunk, dt);
-            let fresh = gas.meet(t, th, dt);
+            let fresh = gas.meet(t, th, dt) * airs;
             // Even a small transfer splits a shared weather sample. It need not
             // wake a whole square every tick merely because a house stands there.
             pace.grouped[at] = false;
@@ -414,7 +418,7 @@ impl World {
                     // Down on the ground it is gone at once. Higher up it gathers till a drop falls.
                     let (floor, deep) = ground.stand(t, j, low[1]);
                     let near = low[1] <= floor + deep + LIES;
-                    if near || th.film > DRIP.max(7. * RAIN * sky.rain * TICK * th.sky) {
+                    if near || th.film > DRIP.max(7. * RAIN * (sky.rain + shower) * TICK * th.sky) {
                         th.place.water -= th.film;
                         if near {
                             ground.pour_in(t, j, low[1], th.film, th.place.temp);

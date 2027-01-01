@@ -123,7 +123,7 @@ impl World {
             (Kind::Fire, 5.), (Kind::Brook, 4.), (Kind::Fall, 3.5), (Kind::Leaves, 1.1), (Kind::Rush, 5.), (Kind::Roll, 1.6), (Kind::Heavy, 0.28),
             (Kind::Light, 0.25), (Kind::Draw, 0.25), (Kind::Shove, 0.25), (Kind::Still, 0.25), (Kind::Magnet, 0.25),
         ] { out.noises[k as usize] = sums[k as usize].told(much); }
-        let wet = self.sky.rain - self.sky.snow();
+        let wet = self.sky.rain - self.sky.snow() + self.clouds.wets(ear[0], ear[2]);
         let over: [f32; 3] = (here + V::Y * 6.).into();
         out.noises[Kind::Rain as usize] = Noise { loud: 0.85 * wet.max(0.).powf(0.6), at: over, large: wet };
         out.noises[Kind::Wind as usize] = Noise { loud: (wind / 13.).powf(1.4).min(1.), at: over, large: wind };
