@@ -310,6 +310,12 @@ pub struct Thing {
     pub(crate) skin: f32,
     #[serde(skip)]
     pub(crate) chill: f32,
+    /// The part of it that something strewn over it keeps the air from just now.
+    #[serde(skip)]
+    pub(crate) covered: f32,
+    /// What of a liquid clings to it (`coats.rs`).
+    #[serde(skip)]
+    pub coat: Option<Box<Place>>,
     /// When the rules look at it again.
     pub(crate) turn: crate::pace::Turn,
 }
@@ -382,6 +388,8 @@ impl Thing {
             firm: 1.,
             skin: temp,
             chill: 0.,
+            covered: 0.,
+            coat: None,
             turn: Default::default(),
         }
     }

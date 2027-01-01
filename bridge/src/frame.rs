@@ -392,10 +392,13 @@ fn read(sim: &World, kinds: &[Kind], th: &Thing, row: &mut Row) -> bool {
 fn read_values(sim: &World, kinds: &[Kind], th: &Thing, texels: &mut [f32; ROW * 4], fill: &mut f32) -> bool {
     let p = &th.place;
     let left = p.left();
-    let fierce = if kinds[p.stuff as usize] == Kind::Char { 0. } else { p.burn };
+    let blaze = th.blazes();
+    let fierce = if kinds[p.stuff as usize] == Kind::Char && blaze == p.burn { 0. } else { blaze };
     let mut changed = false;
+    // No vessel has leaves: where the others have their brim these have how much of them is withered.
+    if kinds[p.stuff as usize] == Kind::Leaf { changed |= super::differs(&mut texels[31], p.withered(&sim.table), 0.02); }
     for (k, now, by) in [
-        (0, p.wet(&sim.table).min(1.), 0.02), (1, p.temp, 2.), (2, p.burn, 0.02), (3, if p.ash > 0. { 1. - left } else { 0. }, 0.01),
+        (0, th.shines(&sim.table), 0.02), (1, p.temp, 2.), (2, blaze, 0.02), (3, if p.ash > 0. { 1. - left } else { 0. }, 0.01),
         (4, left, 0.01), (5, p.charge.min(1.), 0.02), (15, fierce, 0.02),
         (16, th.hot[0] - th.origin[0], 0.02), (17, th.hot[1] - th.origin[1], 0.02), (18, th.hot[2] - th.origin[2], 0.02), (19, p.sound(), 0.01),
     ] {
@@ -529,7 +532,8 @@ impl Frame {
             t[12 + a] = at[a];
             t[20 + a] = home.map_or_else(|| row.pose[a * 4 + 3] - (0..3).map(|k| row.pose[a * 4 + k] * at[k]).sum::<f32>(), |h| h[a]);
         }
-        t[23] = row.mother.as_ref().is_some_and(|m| m.bed.is_some()) as u8 as f32;
+        // What it is cut from: 1 the ground, -1 what had melted and set where it had run to.
+        t[23] = if th.cells.as_ref().is_some_and(|c| c.is_cast()) { -1. } else { row.mother.as_ref().is_some_and(|m| m.bed.is_some()) as u8 as f32 };
         t[11] = th.place.stuff as f32;
         if th.vessel > 0. {
             t[28..32].copy_from_slice(&brim(th));
@@ -1183,6 +1187,8 @@ impl Frame {
             let stuff = sim.table.get(s.stuff);
             let side = (s.kg / stuff.density.max(1.)).cbrt();
             let drop = stuff.phase == world::stuff::Phase::Liquid;
+            // One that is past the line it burns at flies in its flame: as hot as that, and as wide.
+            let flame = if drop { stuff.lines.iter().find(|l| l.over && l.air && l.heat > 0. && s.temp > l.at).map(|l| l.flame) } else { None };
             if s.drips(&sim.table) {
                 let body = (s.kg - 0.4).max(0.).sqrt();
                 for k in 0..(4 + (body * 10.) as i64).min(3 * each as i64) {
@@ -1198,10 +1204,10 @@ impl Frame {
             }
             for (k, part) in LUMPS.iter().enumerate().take(if drop { 1 } else { each }) {
                 let own = |n: i64| hash(i64::from(s.seed >> 9), k as i64, n);
-                let size = if drop { side.clamp(0.02, 0.3) } else { (side * part).max(0.02) };
+                let size = if flame.is_some() { (2. * side).clamp(0.06, 0.3) } else if drop { side.clamp(0.02, 0.3) } else { (side * part).max(0.02) };
                 let at: V3 = std::array::from_fn(|a| s.at[a] + if drop { 0. } else { (own(a as i64) - 0.5) * 1.4 * side });
                 let p = [size, 0., 0., at[0], 0., size, 0., at[1], 0., 0., size, at[2]];
-                put(Way::Chip, true, &p, [s.vel[0], s.vel[1], s.vel[2], s.wet, s.stuff as f32, s.temp, own(3), f32::from(u8::from(drop))]);
+                put(Way::Chip, true, &p, [s.vel[0], s.vel[1], s.vel[2], s.wet, s.stuff as f32, flame.unwrap_or(s.temp).max(s.temp), own(3), f32::from(u8::from(drop))]);
             }
         }
     }

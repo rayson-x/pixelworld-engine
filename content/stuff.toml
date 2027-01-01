@@ -6,7 +6,8 @@
 # conduct  传热 0..1
 # soak     一千克它能吸多少千克水（草、布吸得多，石头、铁几乎不吸）
 # seep     水渗过它有多容易 0..1
-# friction 滑动摩擦系数，不写时 0.7；液体的是河床挡它的劲，水 0.008
+# friction 滑动摩擦系数，不写时 0.7；两样东西之间按小的算。液体的是河床挡它的劲，水 0.008
+# greased  湿透了（液体：隔着薄薄一层它）还剩几成摩擦，不写时 1（不打滑）。土 0.35，粘土 0.2，油 0.12；干的一律是 friction
 # spark    导电 0..1（它身上的水会再加一些）
 # rigidity 千焦/平方米，切开一平方米截面花掉的功
 # curie  能留下磁性的温度上限（℃）
@@ -30,6 +31,7 @@
 # raw      烟用：火缺气、没烧透的时候冒的是什么
 # flakes   液体用：天冷的时候，它从天上落下来是什么
 # packs    能压紧到几分之一，不写时 1（压不动）。过了 1 就像雪一样松松铺在地上：踩了有印，推得动，堆陡了往下滑；strong 是它松着能托多重
+# feeds    冲进土里以后养草：一千克够多少千克的草长得比平常快几倍，不写时 0（养不了）。用完就没了
 # color    默认颜色，画面没有专门做它的样子时用
 # draw     断口的样子：wood 木茬 / char 炭 / thatch 草束 / cloth 布 / stone 碎块 / glass 玻璃碴 / leaf 叶片，不写时就是平的面
 #
@@ -42,6 +44,7 @@
 #   smoke  冒多少烟 0..1
 #   wet    不写 over、under，写它：一沾水就变，变一千克吃掉多少千克水；放的热最多把自己烧到 flame 度，变成的粉落在原地
 #
+# 长着的变成另一种长着的，就是枯了：还立在那儿，不再青，汁水回到土里；土湿了、暖和了，新的从它中间长出来，一点点换掉它。
 # 固体写一条 over 变成液体的线，它就会化、会流；那种液体写一条 under 变回来的线，它就会凝：流到哪儿凝在哪儿，凝成一整块。
 # 化开的比水重就沉到水底，比水轻就漂着；比水的沸点烫得多的，碰上水就炸开一团汽。都不用另写。
 
@@ -57,6 +60,7 @@ heat = 0.9
 conduct = 0.25
 soak = 0.28
 seep = 0.45
+greased = 0.35
 spark = 0.03
 strong = 30
 press = 1
@@ -133,6 +137,7 @@ heat = 0.9
 conduct = 0.3
 soak = 0.02
 seep = 0.02
+greased = 0.2
 spark = 0.01
 strong = 160
 press = 5
@@ -175,6 +180,12 @@ heat = 15000
 flame = 760
 air = true
 smoke = 0.6
+# 冻透才枯：下雪的天（零下六度）冻不着它
+[[grass.line]]
+under = -10
+into = "dead_grass"
+keep = 1.0
+rate = 0.3
 
 [leaf]
 rigidity = 1
@@ -200,6 +211,11 @@ heat = 15000
 flame = 780
 air = true
 smoke = 0.8
+[[leaf.line]]
+under = -10
+into = "dead_leaf"
+keep = 1.0
+rate = 1.2
 
 [thatch]
 rigidity = 3
@@ -288,6 +304,7 @@ spark = 0.02
 strong = 0.5
 tough = 0.3
 damp = 3 # 湿灰捏得成团，干的散成粉
+feeds = 4
 color = [0.42, 0.41, 0.40]
 [[ash.line]]
 over = 1160
@@ -409,6 +426,7 @@ rigidity = 1200
 magnetic = true
 curie = 770
 phase = "solid"
+friction = 0.5
 density = 7800
 heat = 0.45
 conduct = 0.95
@@ -432,6 +450,7 @@ friction = 0.03
 heat = 2.0
 conduct = 0.2
 seep = 0.6
+greased = 0.12
 spark = 0.0
 color = [0.16, 0.12, 0.06]
 [[oil.line]]
@@ -609,6 +628,7 @@ heat = -150
 [bronze]
 rigidity = 800
 phase = "solid"
+friction = 0.5
 density = 8700
 heat = 0.38
 conduct = 0.9
@@ -629,6 +649,7 @@ heat = -180
 [copper]
 rigidity = 600
 phase = "solid"
+friction = 0.5
 density = 8900
 heat = 0.39
 conduct = 1.0
@@ -818,3 +839,56 @@ into = "lava"
 keep = 1.0
 rate = 20
 heat = -400
+
+# ── 冻死、枯了的 ─────────────────────────────────────────
+
+# 枯草：干黄，还立着，吸不了多少水，一点就着；翻起来、埋了就是干草
+[dead_grass]
+rigidity = 1
+phase = "plant"
+torn = "thatch"
+density = 180
+heat = 1.7
+conduct = 0.4
+soak = 0.5
+seep = 0.6
+spark = 0.01
+load = 0.5
+roots = 4
+color = [0.70, 0.58, 0.32]
+draw = "thatch"
+[[dead_grass.line]]
+over = 230
+into = "ash"
+keep = 0.06
+rate = 0.3
+heat = 15000
+flame = 800
+air = true
+smoke = 0.8
+
+# 枯叶：焦褐，一点就着
+[dead_leaf]
+rigidity = 0.5
+phase = "plant"
+density = 30
+heat = 1.7
+conduct = 0.4
+soak = 0.3
+seep = 0.8
+spark = 0.01
+strong = 2
+tough = 0
+load = 0.4
+hangs = 100
+color = [0.36, 0.22, 0.09]
+draw = "leaf"
+[[dead_leaf.line]]
+over = 210
+into = "ash"
+keep = 0.05
+rate = 0.4
+heat = 15000
+flame = 800
+air = true
+smoke = 0.8

@@ -36,11 +36,12 @@ impl Ground {
         if c.mass <= 0. || c.burn > 0. || t.get(c.stuff).torn == NONE {
             return None;
         }
-        // What lay under it stays.
-        self.cover[i] = if c.ash > 0. { Place::of(c.ash_of, c.ash, c.area, c.temp) } else { Place::default() };
+        // What lay under it stays, and what of it is withered goes with it.
+        let dead = c.dead(t);
+        self.cover[i] = if c.ash > dead { Place::of(c.ash_of, c.ash, c.area, c.temp) } else { Place::default() };
         self.cover[i].charge = c.charge;
         let green = std::mem::take(&mut self.green[i]);
-        Some(Tuft { column: i, high: self.height[i], green, place: Place { ash: 0., ash_of: NONE, charge: 0., ..c } })
+        Some(Tuft { column: i, high: self.height[i], green, place: Place { ash: dead, ash_of: if dead > 0. { c.ash_of } else { NONE }, charge: 0., ..c } })
     }
 
     /// It is in the ground again and grows on, if nothing else grows there.
@@ -55,7 +56,8 @@ impl Ground {
     }
 
     pub(crate) fn tear(&mut self, t: &Table, i: usize, tuft: Tuft) {
-        self.heap(t, i, &Place { stuff: t.get(tuft.place.stuff).torn, ..tuft.place });
+        let p = tuft.place;
+        self.heap(t, i, &Place { stuff: t.get(p.stuff).torn, mass: p.mass + p.ash, ash: 0., ..p });
     }
 }
 

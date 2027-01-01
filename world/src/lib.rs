@@ -10,6 +10,7 @@
 //!   air     the air over the ground, moved by the wind
 //!   gas     what is in the air where it is not just air: smoke under a roof, fog in a hollow
 //!   sky     hour, sun, cloud, rain, wind
+//!   clouds  what hot air and steam gather into over a place, and what comes down out of that
 //!   things  the separate bodies: a plank, a rock, a trough
 //!   touch   things meeting the air, the ground, the sky, flames and each other
 //!   shine   what is hot warms what it faces across a gap
@@ -39,6 +40,7 @@ mod jolt;
 pub mod cells;
 pub use flights::Impact;
 mod charge;
+pub mod clouds;
 mod fields;
 pub mod folk;
 mod turning;
@@ -57,12 +59,14 @@ pub use seam::Seam;
 pub mod shear;
 pub use cuts::Cut;
 pub mod place;
+mod coats;
 pub mod sky;
 mod storm;
 pub mod stow;
 mod frost;
 mod melts;
 pub mod drift;
+mod firn;
 mod steam;
 pub mod stuff;
 pub mod things;
@@ -81,6 +85,10 @@ mod isle;
 mod banks;
 mod terrain;
 mod soils;
+mod mud;
+mod frozen;
+mod slick;
+mod feet;
 mod clods;
 mod heaps;
 mod lumps;
@@ -99,6 +107,7 @@ mod giant;
 mod thrift;
 mod voxels;
 mod wafts;
+mod brands;
 mod water;
 mod pace;
 pub mod squares;
@@ -218,6 +227,7 @@ pub struct World {
     pub air: Air,
     pub gas: gas::Gas,
     pub sky: Sky,
+    pub clouds: clouds::Clouds,
     pub things: Things,
     pub holds: Holds,
     /// Kilograms of rain that have fallen so far.
@@ -354,6 +364,7 @@ impl World {
             ground,
             air,
             sky,
+            clouds: Default::default(),
             things: Things::building(),
             holds: Holds::default(),
             rained: 0.0,
@@ -462,7 +473,9 @@ impl World {
             { let _work = trace::work(trace::Breaking, "jolts", 0); self.run_jolts(); }
             { let _work = trace::work(trace::Spray, "fly", self.spray.len()); self.fly(); }
             { let _work = trace::work(trace::Terrain, "isle", 0); self.run_isle(); }
+            self.mire();
             { let _work = trace::work(trace::Terrain, "terrain", 0); self.terrain(); }
+            self.mud_runs();
             { let _work = trace::work(trace::Terrain, "footing", 0); self.footing(); }
             self.tread();
             self.run_folk();
@@ -556,7 +569,9 @@ impl World {
                 self.sky.step(dt);
                 self.air.wind = self.sky.wind;
                 self.air.gust = self.sky.gust;
+                self.air.rain = self.sky.wets();
                 self.air.fields(&self.ground, &self.fields, dt);
+                self.air.shoved(&self.ground, dt);
                 self.spent.air += lap();
                 if !self.shaded && self.ticks % 10 == 0 {
                     self.shade();
@@ -565,6 +580,7 @@ impl World {
                 if let Some(amount) = self.sky.discharge(dt) {
                     self.strike(amount);
                 }
+                self.cloud_turn(dt);
                 self.conduct();
                 self.spent.charge += lap();
                 self.shine();
@@ -628,6 +644,7 @@ impl World {
                 self.pace.end(self.steps);
                 self.snows(dt);
                 self.wafts();
+                self.brands(dt);
                 self.gases(dt);
                 self.spent.air += lap();
                 if self.events.len() > EVENTS * 4 {
@@ -732,7 +749,7 @@ impl World {
             kg
         };
         let on = || self.ground.in_use();
-        let mut kg: f64 = on().map(|i| self.air.vapor[i] as f64).sum();
+        let mut kg: f64 = on().map(|i| self.air.vapor[i] as f64).sum::<f64>() + self.clouds.water();
         kg += self.table.get(water).lines.iter().map(|l| self.gas.mass(l.into) as f64).sum::<f64>();
         let flies = |p: &spray::Spray| if p.stuff == water { p.kg } else { p.wet * self.table.get(p.stuff).soak * p.kg };
         kg += self.ground.below + self.spray.iter().map(|p| flies(p) as f64).sum::<f64>();
@@ -820,6 +837,7 @@ impl World {
     pub fn push(&mut self, at: [f32; 3], radius: f32, impulse: [f32; 3]) -> usize {
         self.blow_drift(at, radius, impulse);
         self.blow_litter(at, radius, impulse);
+        self.blow_air(at, radius, impulse);
         let (at, all) = (V::from(at), V::from(impulse).length());
         if all <= 0. {
             return 0;

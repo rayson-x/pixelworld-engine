@@ -880,15 +880,18 @@ impl Bodies {
     }
 
     /// Use the surface under this moving part, then restore the usual
-    /// combination when it moves on.
-    pub(crate) fn friction(&mut self, b: Body, own: f32, floor: Option<f32>) {
-        let Some(c) = self.phys.colliders.get_mut(b.collider) else { return };
+    /// combination when it moves on. Whether it holds clearly less than before.
+    pub(crate) fn friction(&mut self, b: Body, own: f32, floor: Option<f32>) -> bool {
+        let Some(c) = self.phys.colliders.get(b.collider) else { return false };
         let value = floor.map_or(own, |f| f.min(own));
         let rule = if floor.is_some() || own < 0.7 { CoefficientCombineRule::Min } else { CoefficientCombineRule::Average };
-        if c.friction() != value || c.friction_combine_rule() != rule {
+        let was = c.friction();
+        if was != value || c.friction_combine_rule() != rule {
+            let c = &mut self.phys.colliders[b.collider];
             c.set_friction(value);
             c.set_friction_combine_rule(rule);
         }
+        value < was - 0.05
     }
 
     pub(crate) fn seats(&mut self, rest: &[u32]) {
@@ -1142,6 +1145,13 @@ impl Bodies {
     pub(crate) fn lower(&mut self, b: Body, by: f32) {
         if let Some(body) = self.phys.bodies.get_mut(b.body) {
             body.set_translation(body.translation() - Vector::Y * by, false);
+        }
+    }
+
+    /// It stands there, and so, from now on.
+    pub(crate) fn put(&mut self, b: Body, pos: [f32; 3], rot: [f32; 4]) {
+        if let Some(body) = self.phys.bodies.get_mut(b.body) {
+            body.set_position(Pose::from_parts(pos.into(), Rotation::from_array(rot)), false);
         }
     }
 

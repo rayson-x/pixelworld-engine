@@ -4,7 +4,7 @@
 //! under it: down the slope, along with the stream, and into ground that drinks it.
 
 use crate::air::Air;
-use crate::ground::{sinks, surface_turn, Ground, DROWN, SOIL_DEPTH, WASHES};
+use crate::ground::{sinks, surface_turn, washes_in, Ground, DROWN, SOIL_DEPTH};
 use crate::place::{share_heat, Flame, Place};
 use crate::stuff::{Phase, StuffId, Table, NONE};
 use crate::terrain::grain;
@@ -91,11 +91,12 @@ impl Ground {
         let liquid = t.get(p.stuff).phase == Phase::Liquid;
         // What is lighter than the pool swims on it.
         let open = if liquid { t.get(p.stuff).density < t.get(self.pool[i].stuff).density } else { deep < DROWN };
+        let airy = open && !(liquid && self.melts.airless(i));
         let on = if liquid { self.pool.quiet(i) } else { self.cover.quiet(i) };
         share_heat(t, &mut p, on, if open && liquid { crate::melts::APART * area } else { area }, dt);
         if p.stuff == t.water { sinks(t, area, &mut p, self.soil.quiet(i), dt); }
         if open { air.exchange(t, &mut p, i, 1., dt, air.speed_at(i), 0.); }
-        let left = surface_turn(t, &mut p, open, dt);
+        let left = surface_turn(t, &mut p, airy, dt);
         air.take(i, &left);
         if left.vapor > 0. { self.melts.steams.push((i, left.vapor)); }
         let mut at = self.center(i);
@@ -105,7 +106,12 @@ impl Ground {
         if left.out { events.push(Event { what: if left.doused { What::Quench } else { What::Burnout }, at, size: p.mass, stuff: was }); }
         if left.liquid > 0. { self.pour(t, i, left.liquid_of, left.liquid, p.temp); }
         for f in left.fallen(area, p.temp) { self.heap(t, i, &f); }
-        if p.stuff != NONE && t.get(p.stuff).burnt && self.soil[i].wet(t) > 0.3 { p.mass -= (WASHES * area * dt).min(p.mass); }
+        let damp = self.soil[i].wet(t);
+        if p.stuff != NONE && t.get(p.stuff).burnt && damp > 0.3 {
+            let kg = (washes_in(damp) * area * dt).min(p.mass);
+            p.mass -= kg;
+            self.soil.quiet(i).takes_in(t, p.stuff, kg);
+        }
         if liquid && p.stuff == was { self.runs(t, i, &mut p, dt); }
         if p.stuff == NONE || p.mass + p.ash <= 1e-5 {
             self.soil.quiet(i).charge += p.charge;

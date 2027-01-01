@@ -2,6 +2,7 @@
 //! It lies on the ground and is no part of it: it raises nothing. What comes down on it sinks in until it is pressed firm
 //! enough to bear that, and leaves its print; what goes through it pushes it along; heaped too steep it slides. It warms,
 //! melts and wets what is under it by the lines of its row, and comes from the sky when it is cold enough (`flakes`).
+//! Pressed on when it is firm, or frozen with its own melt in it, it is ice from then on (`firn`).
 use crate::bodies::STEP;
 use crate::ground::{Ground, RAIN, SUN};
 use crate::place::{bathe, share_heat, turn, Flame, Place};
@@ -141,6 +142,38 @@ impl Ground {
         if heaped { self.drift.steep.insert(i); }
     }
 
+    /// Such a part of it is gone out of a column from under what was pressed into it: the prints are as much less deep.
+    pub(crate) fn drift_sinks(&mut self, i: usize, part: f32) -> Lies {
+        let some = self.drift_out(i, part);
+        if self.drift.dented.contains(&i) {
+            for k in 0..FINE * FINE { self.drift.prints[Drifts::sample(self.w, i, k % FINE, k / FINE)] *= 1. - part.min(1.); }
+            self.drift.version += 1;
+        }
+        some
+    }
+
+    /// All of it on a column is pressed so many times as close as it fell, at least. It lies as it did, sloping from one
+    /// column to the next (that is how `prints` are read), only thinner.
+    pub(crate) fn drift_pressed(&mut self, t: &Table, i: usize, tight: f32) {
+        let (x, z, most) = (i % self.w, i / self.w, 1. - 1. / t.get(self.drift.on[i].stuff).packs);
+        let to = |at: usize, n: usize, step: usize| (at + step).saturating_sub(1).min(n - 1);
+        let deep: [[f32; 3]; 3] = std::array::from_fn(|b| std::array::from_fn(|a| self.drifted(t, to(z, self.h, b) * self.w + to(x, self.w, a))));
+        let off = |k: usize| { let by = (k as f32 + 0.5) / FINE as f32 - 0.5; (by.abs(), if by < 0. { 0 } else { 2 }) };
+        let mut more = false;
+        for k in 0..FINE * FINE {
+            let ((fa, a), (fb, b)) = (off(k % FINE), off(k / FINE));
+            let along = |row: [f32; 3]| row[1] + (row[a] - row[1]) * fa;
+            let here = along(deep[1]) + (along(deep[b]) - along(deep[1])) * fb;
+            let d = &mut self.drift.prints[Drifts::sample(self.w, i, k % FINE, k / FINE)];
+            let now = d.min(here * most).max(here * (1. - 1. / tight));
+            if (now - *d).abs() > 0.002 { (*d, more) = (now, true); }
+        }
+        if more {
+            self.drift.dented.insert(i);
+            self.drift.version += 1;
+        }
+    }
+
     /// Such a part of it goes from a column.
     pub(crate) fn drift_out(&mut self, i: usize, part: f32) -> Lies {
         let l = self.drift.on[i];
@@ -227,7 +260,7 @@ impl World {
         let falls = if flakes == NONE { 0. } else { self.sky.snow() };
         if falls <= 0. && self.ground.drift.on.is_empty() { return; }
         let _work = crate::trace::work(crate::trace::Phase, "snow", self.ground.drift.many);
-        let World { table: t, ground: g, air, sky, shades, things, spray, rained, .. } = self;
+        let World { table: t, ground: g, air, sky, shades, things, spray, rained, fields, .. } = self;
         let t = &*t;
         g.drift.open(g.height.len());
         let (area, dt, w) = (g.area(), dt * TURNS as f32, g.w);
@@ -251,6 +284,11 @@ impl World {
                 if g.depth(t, i) > DROWNS && g.ice(i) <= 0. {
                     swallowed(t, g, i);
                     continue;
+                }
+                if fields.loaded() {
+                    let weighs = 9.81 - fields.at(g.center(i), [0.; 3], t.get(g.drift.on[i].stuff).magnetic)[1];
+                    g.squeezes(t, i, weighs, dt);
+                    if g.drift.on[i].kg <= 0. { continue; }
                 }
                 let sun = SUN * sky.sun * open * area * DARK * dt;
                 let wind = air.speed_at(i);
@@ -285,6 +323,7 @@ impl World {
         let ticked = self.steps % 3 == 0;
         let (t, g) = (&self.table, &mut self.ground);
         let mut borne: BTreeMap<(u32, u32), Vec<(crate::bodies::Body, f32, f32)>> = BTreeMap::new();
+        let mut worked = Vec::new();
         let (mut along, mut warm) = (Vec::new(), Vec::new());
         for th in self.things.moving() {
             let (true, Some(b)) = (th.free, th.body) else { continue };
@@ -302,6 +341,7 @@ impl World {
                 let s = t.get(g.drift.on[i].stuff);
                 let tight = (deep / gap.max(1e-3)).min(s.packs);
                 bears += 1000. * s.strong * tight * tight * tight * foot;
+                if let Some(kj) = crate::firn::works(s, tight, foot, speed, -th.vel[1]) { worked.push((i, kj)); }
                 lies += s.density * tight * (deep - gap) / on.len() as f32;
                 if ticked && speed > 0.4 {
                     let c = g.center(i);
@@ -314,6 +354,7 @@ impl World {
             if bears > 0. { borne.entry(b.key()).or_default().push((b, bears, lies)); }
             if ticked && (bears > 0. || !on.is_empty()) { print(t, g, th); }
         }
+        for (i, kj) in worked { g.kneads(t, i, kj); }
         for parts in borne.into_values() {
             let all: f32 = parts.iter().map(|p| p.1).sum();
             let b = parts[0].0;
@@ -491,5 +532,20 @@ impl Ground {
         }
         if !prints.is_empty() { self.drift.dented.insert(i); }
         self.drift.version += 1;
+    }
+}
+
+impl Ground {
+    /// So much of it comes down out of the air over a column: on the ground as far as that lies open, the rest on what stands
+    /// over it.
+    pub(crate) fn snows_on(&mut self, t: &Table, i: usize, l: Lies) {
+        let open = self.open[i];
+        self.drift_in(t, i, Lies { kg: l.kg * open, ..l }, false);
+        if open < 1. && l.stuff != NONE {
+            self.drift.open(self.height.len());
+            let over = &mut self.drift.over[i].0;
+            *over = joined(*over, Lies { kg: l.kg * (1. - open), ..l });
+            self.drift.changed.push(i);
+        }
     }
 }

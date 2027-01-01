@@ -8,6 +8,7 @@ use crate::ground::{Ground, SOIL_DEPTH};
 use crate::heaps::{Way, GIVES};
 use crate::seam::STALK;
 use crate::holds::MUD;
+use crate::mud::{softens, SOGGY};
 use crate::stuff::PRESS;
 use crate::place::Place;
 use crate::stuff::{Phase, Stuff, StuffId, Table, NONE};
@@ -152,6 +153,7 @@ pub(crate) struct Terrain {
     still: HashMap<u32, u32>,
     /// Blocks of ground and of anything else in the air that `bend` has yet to try in this round.
     pub(crate) bending: Vec<u32>,
+    pub(crate) mires: crate::mud::Mires,
 }
 
 /// Column numbers are asked for thousands of times in a step, and come from nowhere but here.
@@ -308,9 +310,14 @@ impl Ground {
     /// Pascals the top of a column holds to itself with: nothing where it lies loose, less where it is wet.
     fn bond(&self, t: &Table, i: usize, top: &Bed) -> f32 {
         if top.loose {
-            return 0.;
+            return self.iced(t, i);
         }
-        own(t.get(top.stuff), self.soil[i].wet(t))
+        own(t.get(top.stuff), self.soil[i].wet(t)).max(self.iced(t, i))
+    }
+
+    /// Whether what lies loose on a column would run if it were not frozen.
+    fn stays(&self, t: &Table, i: usize) -> bool {
+        self.hard(t, i) && self.top(t, i).is_some_and(|b| b.loose) && self.stands_over(i, self.height[i], &|j| self.height[j]) > LUMP
     }
 
     /// The columns beside one: fewer than four at the edge of the world.
@@ -355,6 +362,8 @@ impl Ground {
                 }
             }
             let own = self.loose(t, f, i);
+            // What is frozen runs when it thaws.
+            if self.stays(t, i) { self.land.stopped.push(i); }
             let mut sides = [(0, 0, 0.); 8];
             let mut n = 0;
             let mut runs_now = self.land.running.remove(&i);
@@ -373,12 +382,14 @@ impl Ground {
                 self.land.running.insert(from);
                 // The other of the two may have been looked at in this step already.
                 if !done.contains(&if from == i { to } else { from }) {
-                    runs.push((from, to, (RUNS * over).min((RACES * crate::bodies::STEP / self.cell * self.sheet(t, from)).max(0.02 * LUMP))));
+                    let part = self.slips(t, from, 1.).map_or(0., |s| s.1);
+                    runs.push((from, to, (RUNS * over * part).min((RACES * crate::bodies::STEP / self.cell * self.sheet(t, from)).max(0.02 * LUMP))));
                 }
             }
             done.insert(i);
         }
         for (from, to, deep) in runs {
+            self.goes(t, from, to, deep);
             self.slide(t, full, from, to, deep);
         }
     }
@@ -426,7 +437,7 @@ impl Ground {
         let stood = SETTLED * self.stands_over(i, was(i), &was);
         let sides = self.beside(i);
         let bathed = sides.iter().flatten().map(|&j| self.depth(t, j) / (top - self.height[j]).max(LUMP)).fold(0., f32::max);
-        let most = holds(self.soil[i].wet(t).max(2. * bathed)).max(stood);
+        let most = holds(self.soil[i].wet(t).max(2. * bathed)).max(stood).max(SHEER * self.iced(t, i) / weighs);
         if stands <= most {
             self.land.sheer.insert(i);
             return;
@@ -451,8 +462,9 @@ impl Ground {
     /// x and z as parts of what it weighs there. None where the top is not loose, or is being lifted.
     fn loose(&self, t: &Table, f: &Fields, i: usize) -> Option<(f32, [f32; 2])> {
         let s = t.get(self.top(t, i).filter(|b| b.loose)?.stuff);
+        let friction = self.slips(t, i, s.friction)?.0;
         let [ax, ay, az] = f.at(self.center(i), [0.; 3], s.magnetic);
-        (ay < G).then(|| (s.friction, [ax / (G - ay), az / (G - ay)]))
+        (ay < G).then(|| (friction, [ax / (G - ay), az / (G - ay)]))
     }
 
     /// Metres the loose top of one column stands higher over the next than it can lie, with so much of its
@@ -479,10 +491,12 @@ impl Ground {
             self.land.stopped.push(from);
             return;
         }
+        let soft = self.mud(t, from) > 0.;
         while deep > 1e-4 && self.top(t, from).is_some_and(|b| b.loose) {
             let Some((bed, water, temp)) = self.take(t, from, deep) else { return };
             deep -= bed.depth(t, self.area());
-            self.deposit(t, to, bed.stuff, bed.kg, water, temp);
+            let packed = if soft && softens(t.get(bed.stuff)) { SOGGY } else { 0. };
+            self.lay_on(t, to, bed.stuff, bed.kg, water, temp, packed);
         }
     }
 
@@ -490,7 +504,8 @@ impl Ground {
     /// down over a wall does not lie there, and dust is none.
     pub(crate) fn buried_litter(&self, t: &Table, i: usize) -> (StuffId, f32) {
         let (on, off) = (self.sheet(t, i), self.passing(t, i) + DUST);
-        if on <= off { return (NONE, 0.); }
+        // Mud is no heap of crumbs.
+        if on <= off || self.mud(t, i) > 0. { return (NONE, 0.); }
         let loose = || self.land.beds.get(&i).into_iter().flatten().rev().take_while(|b| b.loose);
         let of = |stuff: StuffId| loose().filter(|b| b.stuff == stuff).map(|b| b.kg as f32).sum::<f32>();
         let most = loose().map(|b| (b.stuff, of(b.stuff))).fold((NONE, 0.), |most, b| if b.1 > most.1 { b } else { most }).0;
@@ -524,12 +539,19 @@ impl Ground {
     /// among what lies loose there, down to more of its own stuff; as much as lies on that covers it, and then the skin
     /// is as wet and as warm as it. Water it cannot hold stands on it.
     pub(crate) fn deposit(&mut self, t: &Table, i: usize, stuff: StuffId, kg: f64, water: f32, temp: f32) {
+        self.lay_on(t, i, stuff, kg, water, temp, 0.);
+    }
+
+    /// The same of what has so much pressed out of it: none, or it is mud (`mud`).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn lay_on(&mut self, t: &Table, i: usize, stuff: StuffId, kg: f64, water: f32, temp: f32, packed: f32) {
+        if packed > 0. { self.soggy(i); }
         let (area, was) = (self.area(), self.soil[i]);
-        let dy = kg as f32 / (area * t.get(stuff).density);
+        let dy = kg as f32 * (1. - packed) / (area * t.get(stuff).density);
         let beds = self.column(t, i);
         let (mut own, mut on) = (None, 0.);
         for (k, b) in beds.iter().enumerate().rev() {
-            if b.stuff == stuff && b.packed == 0. && b.loose {
+            if b.stuff == stuff && b.packed == packed && b.loose {
                 own = (on == 0. || dy < on).then_some(k);
                 break;
             }
@@ -540,7 +562,7 @@ impl Ground {
         }
         match own {
             Some(k) => beds[k].kg += kg,
-            None => beds.push(Bed { stuff, kg, packed: 0., loose: true, gap: Gap::default() }),
+            None => beds.push(Bed { stuff, kg, packed, loose: true, gap: Gap::default() }),
         }
         // What grows here stands out of it until it is half as deep as that is high.
         let over: f32 = self.land.beds[&i].iter().rev().take_while(|b| b.loose).map(|b| b.depth(t, area)).sum();
@@ -555,6 +577,7 @@ impl Ground {
                 soil.add_heat(t, lost * old);
             }
         }
+        self.covers(t, i, stuff, dy);
         self.rise(i, dy);
         let top = self.land.beds[&i].last().map_or(stuff, |b| b.stuff);
         self.skin(t, i);
@@ -725,7 +748,7 @@ impl Ground {
 
     /// The skin of a column is so wet from now on, and so warm. What water it had more came down out of it, and what it
     /// had less came up.
-    fn steep_skin(&mut self, t: &Table, i: usize, wet: f32, temp: f32) {
+    pub(crate) fn steep_skin(&mut self, t: &Table, i: usize, wet: f32, temp: f32) {
         let s = &mut self.soil[i];
         let kg = wet * s.water_room(t);
         self.below += f64::from(s.water - kg);
@@ -961,7 +984,8 @@ impl World {
             // A pillar of it is pulled at all its length, and holds by its foot alone.
             let part = SLICE.max(g.pillar(i));
             // The firm base under a column gives way only to a pull that would tear out what is set in it.
-            if part > SLICE || up * SLICE * s.density > own(s, g.soil[i].wet(t)) / OWN {
+            let holds = own(s, g.soil[i].wet(t)).max(g.iced(t, i));
+            if part > SLICE || up * SLICE * s.density > holds / OWN {
                 g.found(t, i, part);
             }
             // What lies loose comes up as `crumbs`, or runs as `slump` has it, and packs no closer.
@@ -977,7 +1001,7 @@ impl World {
             let pry = if part > SLICE { 3. * part / g.cell * aside } else { 0. };
             if (up + pry) * kg > bond && kg > 0.01 {
                 let pull = (up * up + aside * aside).sqrt();
-                let wide = crate::clods::across(s, g.soil[i].wet(t), 1000. * t.get(g.cover[i].stuff).roots * g.thick(t, i), pull);
+                let wide = crate::clods::across(s, holds, 1000. * t.get(g.cover[i].stuff).roots * g.thick(t, i), pull);
                 if let Some(wide) = wide {
                     // As one with what grows on it, and as deep as it is wide. The plan carries no mass: the bed and
                     // the plant stay where they are until the piece that owns them is built.
@@ -1166,7 +1190,8 @@ impl World {
             if !(asleep || slow(vel, 0.1) && slow(spin, 0.2)) {
                 continue;
             }
-            if th.is_clod() && crate::clods::across(self.table.get(th.place.stuff), th.place.wet(&self.table), 0., G).is_some() {
+            let binds = |s| crate::frozen::binds(&self.table, s, &th.place);
+            if th.is_clod() && crate::clods::across(self.table.get(th.place.stuff), binds(self.table.get(th.place.stuff)), 0., G).is_some() {
                 seen.push(th.id);
                 lumps.push((std::cmp::Reverse(self.ground.land.still.get(&th.id).copied().unwrap_or(0)), th.id));
                 continue;
@@ -1218,7 +1243,7 @@ impl World {
                 !borne
             });
             let s = self.table.get(th.place.stuff);
-            let reach = (own(s, th.place.wet(&self.table)) * 2. * tall / (3. * s.density * G)).sqrt();
+            let reach = (binds(s) * 2. * tall / (3. * s.density * G)).sqrt();
             let far = hangs.iter().map(|&(p, _)| on.iter().map(|&q| V::from(p).distance(V::from(q))).fold(f32::INFINITY, f32::min)).fold(0., f32::max);
             if far > reach {
                 cracks.push((th.id, far / reach));
@@ -1299,7 +1324,7 @@ impl World {
             let (a, h) = (th.turned_back(grid.squeeze.into()), th.shape.half());
             let deep = (0..3).map(|k| a[k].abs() * 2. * h[k]).fold(0., f32::max);
             let s = self.table.get(th.place.stuff);
-            let load = deep * s.density / (own(s, th.place.wet(&self.table)) / OWN);
+            let load = deep * s.density / (crate::frozen::binds(&self.table, s, &th.place) / OWN);
             if load > 1. {
                 over.push((load, th.id));
             }
@@ -1406,6 +1431,7 @@ impl Ground {
         }
         self.land.running.remove(&i);
         self.land.sheer.remove(&i);
+        if self.land.beds.get(&i).is_some_and(|b| b.iter().any(Bed::mud)) { self.soggy(i); }
         self.note(t, i);
         if self.land.beds.contains_key(&i) { self.look(i); }
         if self.land.caves.rooms.contains_key(&i) { self.land.loosened.push(i); }

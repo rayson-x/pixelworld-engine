@@ -144,9 +144,9 @@ impl Ground {
         if grain(t, c.stuff) {
             self.rise(i, -c.mass / (self.area() * t.get(c.stuff).density));
         }
-        let torn = t.get(c.stuff).torn;
-        add(&mut out.litter, Lot { stuff: if torn == NONE { c.stuff } else { torn }, kg: c.mass as f64, water: c.water, temp: c.temp });
-        add(&mut out.litter, Lot { stuff: c.ash_of, kg: c.ash as f64, water: 0., temp: c.temp });
+        let torn = |stuff: StuffId| if t.get(stuff).torn == NONE { stuff } else { t.get(stuff).torn };
+        add(&mut out.litter, Lot { stuff: torn(c.stuff), kg: c.mass as f64, water: c.water, temp: c.temp });
+        add(&mut out.litter, Lot { stuff: torn(c.ash_of), kg: c.ash as f64, water: 0., temp: c.temp });
     }
 
     /// The columns whose middles lie within `r` of a point, and how far off.

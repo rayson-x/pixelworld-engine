@@ -75,6 +75,7 @@ struct Row {
     #[serde(default)]
     rigidity: f32,
     friction: Option<f32>,
+    greased: Option<f32>,
     span: Option<u8>,
     wears: Option<f32>,
     #[serde(default)]
@@ -107,6 +108,8 @@ struct Row {
     raw: Option<String>,
     flakes: Option<String>,
     packs: Option<f32>,
+    #[serde(default)]
+    feeds: f32,
     color: [f32; 3],
     #[serde(default)]
     draw: String,
@@ -127,6 +130,8 @@ pub struct Stuff {
     pub spark: f32,
     pub rigidity: f32,
     pub friction: f32,
+    /// So much of its friction is left when it is wet through; of a liquid, so much of any with a film of it between.
+    pub greased: f32,
     /// How many voxels of half a metre a roof of it reaches out from what bears it.
     pub span: u8,
     /// Metres per second: water that goes faster over it takes some of it along. 0: it does not wear.
@@ -162,6 +167,8 @@ pub struct Stuff {
     pub flakes: StuffId,
     /// How many times closer it can be pressed together. Over 1 it lies in a soft blanket (`drift`).
     pub packs: f32,
+    /// Kilograms of a plant that come up in no time for one of it washed into the soil.
+    pub feeds: f32,
     pub color: [f32; 3],
     /// What it looks like where it is broken, for the picture. No rule asks for it.
     pub draw: String,
@@ -169,6 +176,10 @@ pub struct Stuff {
     /// Fire leaves it: something turns into it by burning (char, ash). Read off the lines, not written
     /// in the table.
     pub burnt: bool,
+    /// The plant this plant turns into once it is past a line: what it withers to. Read off the lines as well, and so is
+    /// that this is what some plant withers to.
+    pub withers: StuffId,
+    pub withered: bool,
 }
 
 #[derive(Clone, PartialEq)]
@@ -215,6 +226,7 @@ impl Table {
             spark: 0.0,
             rigidity: 0.,
             friction: 0.7,
+            greased: 1.,
             span: 0,
             wears: 0.,
             magnetic: false,
@@ -236,10 +248,13 @@ impl Table {
             raw: NONE,
             flakes: NONE,
             packs: 1.,
+            feeds: 0.,
             color: [0.0; 3],
             draw: String::new(),
             lines: Vec::new(),
             burnt: false,
+            withers: NONE,
+            withered: false,
         };
         let mut rows = vec![nothing];
         for (name, value) in &doc {
@@ -281,6 +296,7 @@ impl Table {
                 spark: row.spark,
                 rigidity: row.rigidity,
                 friction: row.friction.unwrap_or(0.7).max(0.),
+                greased: row.greased.unwrap_or(1.).clamp(0., 1.),
                 span: row.span.unwrap_or(2).min(14),
                 wears: row.wears.unwrap_or(0.),
                 magnetic: row.magnetic,
@@ -308,15 +324,24 @@ impl Table {
                 raw: row.raw.as_deref().map_or(Ok(NONE), id_of)?,
                 flakes: row.flakes.as_deref().map_or(Ok(NONE), id_of)?,
                 packs: row.packs.unwrap_or(1.).max(1.),
+                feeds: row.feeds.max(0.),
                 color: row.color,
                 draw: row.draw,
                 lines,
                 burnt: false,
+                withers: NONE,
+                withered: false,
             });
         }
         let left: Vec<StuffId> = rows.iter().flat_map(|s| s.lines.iter().filter(|l| l.over && l.heat > 0.0).map(|l| l.into)).collect();
         for id in left {
             rows[id as usize].burnt = true;
+        }
+        for k in 1..rows.len() {
+            let dead = rows[k].lines.iter().map(|l| l.into).find(|&d| rows[k].phase == Phase::Plant && rows[d as usize].phase == Phase::Plant);
+            let Some(dead) = dead else { continue };
+            rows[k].withers = dead;
+            rows[dead as usize].withered = true;
         }
         let water = id_of("water")?;
         Ok(Table { rows, water })

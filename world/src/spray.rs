@@ -20,6 +20,8 @@ pub const DROP: f32 = 3.;
 const CRUMBS: usize = 6000;
 /// Kilograms of water that cling to a square metre of whatever it hits.
 const CLINGS: f32 = 1.;
+/// °C from which on what comes on something loose does not pass it by: it puts it out, or melts on it.
+const HOT: f32 = 120.;
 /// The part of a heap hanging in the air that is not air. How fast a parcel that is too near its middle goes out,
 /// in metres per second for each metre, and how fast it goes round to where there is room.
 const FILLS: f32 = 0.6;
@@ -136,7 +138,7 @@ impl World {
     pub fn dusty(&self, at: [f32; 3]) -> f32 {
         let (g, t) = (&self.ground, &self.table);
         let Some(i) = g.at(at[0], at[2]) else { return 1. };
-        let rain = if at[1] + 0.5 > self.shades.over(g, at) { self.sky.rain } else { 0. };
+        let rain = if at[1] + 0.5 > self.shades.over(g, at) { (self.sky.rain + self.clouds.wets(at[0], at[2])).min(1.) } else { 0. };
         let near = |p: &&Spray| p.stuff == t.water && V::from(p.at).distance_squared(at.into()) < 2.;
         let flies = self.spray.iter().filter(near).map(|p| p.kg).sum::<f32>();
         let lies = g.depth(t, i) / FILM.max(5e-4);
@@ -322,12 +324,18 @@ impl World {
                 g.ran_off += p.kg;
                 return false;
             };
+            if p.glows(t) {
+                p.fades(if g.open[i] > 0. { self.sky.wets() + self.clouds.wets(x, z) } else { 0. }, STEP / n as f32);
+                let on = self.nearby.over(i).iter().copied().find(|&id| self.things.get(id).is_some_and(|th| th.place.burn <= 0. && V::from(th.nearest(p.at)).distance_squared(p.at.into()) < 0.004));
+                if let Some(th) = on.and_then(|id| self.things.get_mut(id)) { p.lights(t, &mut th.place); }
+            }
             // A crumb runs off whatever stands in its way, and so does a liquid that nothing soaks up. What is loose is
-            // not in the way: it is on its way itself. One in a thousand goes through all the same, or what finds no way
-            // off would stay there for good.
+            // not in the way, unless it is hot: it is on its way itself. One in a thousand goes through all the same, or
+            // what finds no way off would stay there for good.
             if p.stuff != t.water && fixed && (p.seed ^ self.steps as u32).wrapping_mul(0x9e37_79b9) >> 22 != 0 {
                 let (mut along, mut met, mut by) = (v, false, None);
-                for th in self.nearby.over(i).iter().filter_map(|&id| self.things.get(id)).filter(|th| !th.free) {
+                let clings = crate::coats::clings(t, p.stuff);
+                for th in self.nearby.over(i).iter().filter_map(|&id| self.things.get(id)).filter(|th| !th.free || clings || th.place.temp > HOT) {
                     let d = V::from(th.nearest(prev)) - V::from(prev);
                     if meets(d, step).is_some() {
                         let into = d.normalize();
@@ -336,7 +344,12 @@ impl World {
                     }
                 }
                 if met {
-                    if let Some(th) = by.and_then(|id| self.things.get_mut(id)) { crate::melts::sears(t, p, th, STEP); }
+                    if let Some(th) = by.and_then(|id| self.things.get_mut(id)) {
+                        crate::melts::sears(t, p, th, STEP);
+                        self.air.vapor[i] += crate::melts::douses(t, p, th);
+                        if clings { p.kg -= th.coats(t, p.stuff, p.kg, p.temp); }
+                        if p.kg < 1e-4 { return false; }
+                    }
                     p.at = (V::from(prev) + along * (STEP / n as f32)).into();
                     p.vel = (along * 0.9 + p.heading() * 0.15).into();
                     return true;
@@ -421,6 +434,14 @@ impl World {
                 return false;
             }
             if solid {
+                if p.glows(t) && g.depth(t, i) <= FILM && !g.drift.lies(i) {
+                    let on = if g.cover[i].is_empty() { &mut g.soil[i] } else { &mut g.cover[i] };
+                    p.lights(t, on);
+                }
+                if let Some((kg, runs, temp)) = crate::melts::strews(t, p, g, i) {
+                    self.spray.push(Spray { at: [x, floor + 0.1, z], vel: [0., -0.5, 0.], kg, stuff: runs, temp, wet: 0., seed: p.seed.rotate_left(7) });
+                    if p.kg < 1e-4 { return false; }
+                }
                 let water = p.wet * t.get(p.stuff).soak * p.kg;
                 if crate::terrain::grain(t, p.stuff) {
                     let way = Way { fields: &self.fields, things: &self.things, nearby: &self.nearby, turn: p.seed >> 8 };

@@ -355,9 +355,11 @@ impl World {
             held: false, vessel: 0., water: 0., assembly: th.assembly,
         };
         let small = (material.mass + material.ash) / self.table.get(material.stuff).density < SMALL;
+        let coat = th.coat.clone();
         let child = self.things.add(&self.table, &spec, material.temp);
         let th = self.things.get_mut(child).unwrap();
         th.place = Place { area: th.shape.surface(), vessel: 0., ..material };
+        th.coat_from(&coat);
         th.pushed = [0., th.place.borne(&self.table), 0.];
         (th.vel, th.whole, th.stiffness, th.hot) = (vel.into(), whole, stiffness, hot.into());
         (th.piece, th.spent) = (true, small);

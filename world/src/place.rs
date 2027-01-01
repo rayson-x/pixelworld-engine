@@ -37,6 +37,8 @@ const FLAME: f32 = 0.12;
 /// something is, the faster its face passes heat inward: stone gets hot four times as deep, and so four times as slowly.
 const SCORCH: f32 = 0.0012;
 const LIGHT: f32 = 600.;
+/// The part of that of a liquid that burns: no more of it than what goes off as vapour.
+const VAPOUR: f32 = 0.15;
 /// Seconds in which the scorched outside shares what it has with the rest of the skin, and the part of what rises off a
 /// fire that goes into that instead.
 const EVENS: f32 = 60.;
@@ -45,6 +47,8 @@ const RUSH: f32 = 40.;
 const PAYS: f32 = 0.5;
 const SPOT: f32 = 1200.;
 const MILD: f32 = 20.;
+/// How wet a plant still is when it has withered.
+const DRY: f32 = 0.1;
 /// °C: nothing given to a place from outside makes it colder than liquid air.
 const COLDEST: f32 = -190.;
 /// What melts has all its strength below such a part of its melting point, both over absolute zero, and next to none from such a
@@ -126,6 +130,8 @@ pub struct Left {
     pub became: bool,
     /// Degrees that water boiling off it took from its outside.
     pub chill: f32,
+    /// Kilograms of sap that went back to its roots as it withered.
+    pub sap: f32,
 }
 
 impl Left {
@@ -308,6 +314,16 @@ impl Place {
         if s.lift == 0. { 0. } else { self.mass * (9.81 - s.falls(self.wet(t))) }
     }
 
+    /// Kilograms of a plant that are withered and stand among the rest of it.
+    pub(crate) fn dead(&self, t: &Table) -> f32 {
+        if self.ash > 0. && self.ash_of == t.get(self.stuff).withers { self.ash } else { 0. }
+    }
+
+    /// How much of a plant is withered, 0..1.
+    pub fn withered(&self, t: &Table) -> f32 {
+        if t.get(self.stuff).withered { 1. } else { self.dead(t) / (self.mass + self.ash).max(1e-6) }
+    }
+
     /// Kilojoules to warm it one degree.
     pub fn cap(&self, t: &Table) -> f32 {
         let (skin, body) = self.caps(t);
@@ -330,7 +346,8 @@ impl Place {
 
     /// How much of its skin gets hot in the few seconds that a flame is on it, 0..1.
     fn scorches(&self, t: &Table) -> f32 {
-        (SCORCH / SKIN * (t.get(self.stuff).density / LIGHT).max(1.)).min(1.)
+        let s = t.get(self.stuff);
+        (SCORCH / SKIN * (s.density / LIGHT).max(1.) * if s.phase == Phase::Liquid { VAPOUR } else { 1. }).min(1.)
     }
 
     /// Kilograms of water it can hold.
@@ -433,6 +450,27 @@ impl Place {
         }
         self.add_water(t, kg - vapor, temp);
         vapor
+    }
+
+    /// Something loose and cooler comes on so many square metres of it: that takes of the heat of its skin there, and melts by
+    /// it as far as it goes. How warm the rest of it is then, the kilograms that melted, what they are, and how warm.
+    pub(crate) fn strewn(&mut self, t: &Table, of: StuffId, kg: f32, temp: f32, area: f32) -> (f32, f32, StuffId, f32) {
+        let s = t.get(of);
+        let (skin, body) = self.caps(t);
+        let cap = (skin * self.scorches(t) + body).max(1e-4);
+        let hit = (area / self.area.max(1e-4)).clamp(0., 1.);
+        let (own, mut warm, mut less, mut runs) = (s.heat * kg, temp, 0., (0., NONE, temp));
+        if let Some(line) = s.lines.iter().find(|l| l.over && l.heat < 0. && l.at < self.temp && t.get(l.into).phase == Phase::Liquid) {
+            let cost = -line.heat + s.heat * (line.at - temp).max(0.);
+            runs = (((self.temp - line.at) * cap * hit / cost).min(kg), line.into, line.at);
+            less = runs.0 * cost / cap;
+        } else if own > 0. {
+            warm = (self.temp * cap * hit + temp * own) / (cap * hit + own);
+            less = hit * (self.temp - warm);
+        }
+        self.temp -= less;
+        self.owed = (self.owed - less * (skin + body - cap)).max(0.);
+        (warm, runs.0, runs.1, runs.2)
     }
 
     /// Add kilojoules of heat.
@@ -656,6 +694,10 @@ pub fn turn(t: &Table, p: &mut Place, has_air: bool, dt: f32) -> Left {
         p.ash = 0.0;
         p.ash_of = NONE;
         left.became = true;
+        if t.get(p.stuff).withered {
+            left.sap = (p.water - DRY * p.water_room(t)).max(0.);
+            p.water -= left.sap;
+        }
     }
     left.lit = !was_burning && p.burn > 0.0;
     left.out = was_burning && p.burn <= 0.0;
@@ -734,6 +776,8 @@ fn run_lines(
                     }
                 } else if back.is_none() {
                     p.leaves(line.into, stay, left);
+                    // It stands as it did, as whole as it was.
+                    if product.withered { p.full = (p.full - kg).max(0.); }
                 } else {
                     // What its char turns into has nowhere to stay: it falls off.
                     left.falls(line.into, stay);

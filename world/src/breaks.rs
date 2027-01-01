@@ -574,7 +574,7 @@ impl World {
         // What moves as one takes the knocks of a step together: all it was hit with, wherever it landed.
         let mut lots: Vec<(Body, Vec<(ThingId, f32)>, [f32; 3])> = Vec::new();
         for k in &hardest {
-            let spent = self.dent(k);
+            let spent = self.breaks_in(k).unwrap_or_else(|| self.dent(k));
             if spent > 0. { falls.dent(k.id, spent * 0.001); }
             let Some(body) = self.things.get(k.id).filter(|th| th.free).and_then(|th| th.body) else { continue };
             if self.bodies.alone(body) { continue; }

@@ -217,6 +217,13 @@ impl Holds {
         }
     }
 
+    /// A thing went, with all it is joined to: every point of it is now where `to` says.
+    pub(crate) fn shift(&mut self, id: ThingId, to: &dyn Fn([f32; 3]) -> [f32; 3]) {
+        for &k in self.of.get(id as usize).into_iter().flatten() {
+            if self.list[k].a == id { self.list[k].at = to(self.list[k].at); }
+        }
+    }
+
     /// A changed surface can cut a foot off, but filling a hole does not glue a broken foot back on.
     pub(crate) fn refit_foot(&mut self, th: &Thing, ground: &Ground) {
         let Some(k) = self.foot(th.id) else { return };
@@ -425,10 +432,10 @@ impl Holds {
             }
             None => match ground.at(h.at[0], h.at[2]) {
                 Some(i) => {
-                    let soil = &ground.soil[i];
-                    let strong = t.get(soil.stuff).strong;
+                    let on = ground.under_foot(t, i, h.at[1]);
+                    let strong = ground.sets_in(t, i, t.get(on.stuff).strong);
                     let bears = strong * PRESS;
-                    Firm { pulled: a.min(strong), pressed: pressed.min(bears), grip: 1. - MUD * soil.wet(t).min(1.), weak: (pressed <= bears).then_some(h.a) }
+                    Firm { pulled: a.min(strong), pressed: pressed.min(bears), grip: on.grip(t, ground, i), weak: (pressed <= bears).then_some(h.a) }
                 }
                 None => Firm { pulled: 0., pressed: 0., grip: 1., weak: None },
             },
@@ -441,7 +448,7 @@ impl Holds {
         let of = |id: ThingId| things.get(id).map_or(0., |th| t.get(th.place.stuff).friction);
         of(h.a).min(match h.b {
             Some(b) => of(b),
-            None => ground.at(h.at[0], h.at[2]).map_or(0., |i| t.get(ground.soil[i].stuff).friction),
+            None => ground.at(h.at[0], h.at[2]).map_or(0., |i| ground.under_foot(t, i, h.at[1]).rubs(t)),
         })
     }
 

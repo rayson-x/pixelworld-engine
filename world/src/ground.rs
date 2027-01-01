@@ -41,8 +41,12 @@ const DRINK: f32 = 40.0;
 const WILT: f32 = 160.0;
 /// How wet soil has to be for what grows in it to be as green as it gets.
 const LUSH: f32 = 0.5;
-/// Kilograms of what a fire left, or of what was torn, that wash into a square metre of wet soil in a second.
+/// Kilograms of what a fire left, or of what was torn, that wash into a square metre of wet soil in a second: where it is
+/// just damp enough for that, and so many times as much where it is soaked.
 pub(crate) const WASHES: f32 = 0.01;
+const SOAKS_IN: f32 = 5.;
+/// How many times as fast a plant grows on what was washed in that feeds it.
+const FED: f32 = 6.;
 /// Kilograms of ash on a square metre that make it look fully burnt.
 const BLACK: f32 = 0.03;
 /// Columns per side of an initially uniform patch sharing one weather sample.
@@ -270,7 +274,7 @@ impl Ground {
         let p = &self.cover[i];
         let s = t.get(p.stuff);
         if s.phase == Phase::Plant && s.load > 0.0 {
-            (p.mass / (s.load * self.area())).min(1.0)
+            ((p.mass + p.dead(t)) / (s.load * self.area())).min(1.0)
         } else {
             0.0
         }
@@ -352,10 +356,16 @@ impl Ground {
 
     /// Kilojoules given to a column. What lies on top takes what it can, and the rest goes on into what is under that.
     pub(crate) fn warm(&mut self, t: &Table, i: usize, mut kj: f32) {
+        let area = self.area();
+        // A liquid that burns catches on its very outside, as what is solid does.
+        let heats = |p: &mut Place, kj: f32| match t.get(p.stuff).phase == Phase::Liquid && crate::place::burns(t, p.stuff) {
+            true => p.heat_patch(t, kj, area),
+            false => p.add_heat(t, kj),
+        };
         if self.drift.lies(i) { kj = self.drift_warm(t, i, kj); }
         if let Some(film) = self.top_film(t, i) {
             let takes = film.takes(t, kj);
-            film.add_heat(t, takes);
+            heats(film, takes);
             kj -= takes;
         }
         let pool = self.depth(t, i) > SHELTER || self.ice(i) > 0.;
@@ -363,14 +373,14 @@ impl Ground {
             if !there || kj == 0. { continue; }
             let p = &mut self.layer_mut(layer)[i];
             let takes = p.takes(t, kj);
-            p.add_heat(t, takes);
+            heats(p, takes);
             kj -= takes;
         }
     }
 
     /// The sky on a column: sunshine warms what lies on top, rain wets it. Only where the sky sees the
     /// ground: what stands over a column takes its share. Returns the kilograms of rain that fell.
-    fn weather(&mut self, t: &Table, i: usize, sky: &Weather, dt: f32) -> f32 {
+    pub(crate) fn weather(&mut self, t: &Table, i: usize, sky: &Weather, dt: f32) -> f32 {
         let seen = self.open[i] * self.area() * dt;
         let (sun, rain) = (SUN * sky.sun * seen, RAIN * sky.rain * seen);
         if sun > 0.0 {
@@ -445,7 +455,7 @@ impl Ground {
         let c = &self.cover[i];
         let own = if t.get(c.stuff).phase == Phase::Plant { 0.0 } else { c.mass };
         let (mut most, mut kg, mut burnt) = ((NONE, 0.), 0., 0.);
-        let all = [(c.stuff, own), (c.ash_of, c.ash)].into_iter().chain(self.dust(t, i).map(|p| (p.stuff, p.mass + p.ash)));
+        let all = [(c.stuff, own), (c.ash_of, c.ash - c.dead(t))].into_iter().chain(self.dust(t, i).map(|p| (p.stuff, p.mass + p.ash)));
         for (stuff, much) in all.filter(|a| a.1 > 0.) {
             if much > most.1 { most = (stuff, much); }
             kg += much;
@@ -607,7 +617,7 @@ impl Ground {
                 air.take(i, &left);
                 if left.vapor > 0. { self.melts.steams.push((i, left.vapor)); }
                 glow += cover.burn;
-                let carries = ((cover.mass / (area * CARRIES) - 0.3) / 0.7).min(1.);
+                let carries = (((cover.mass + cover.dead(t)) / (area * CARRIES) - 0.3) / 0.7).min(1.);
                 if carries > 0. { flames.extend(Flame::over(cover, at, left.flame).map(|mut f| { f.burn *= carries; f })); }
                 if left.lit {
                     events.push(Event { what: What::Ignite, at, size: cover.mass, stuff: was });
@@ -620,6 +630,7 @@ impl Ground {
                     let temp = self.cover[i].temp;
                     self.pour(t, i, left.liquid_of, left.liquid, temp);
                 }
+                if left.sap > 0. { self.sap(t, i, left.sap, self.cover[i].temp); }
                 if gone > 0. && crate::terrain::grain(t, was) { self.rise(i, -gone / (area * t.get(was).density)); }
                 for fell in left.fallen(area, self.cover[i].temp) {
                     self.heap(t, i, &fell);
@@ -631,6 +642,7 @@ impl Ground {
             }
 
             if !self.pool[i].is_empty() {
+                let airy = !self.melts.airless(i);
                 let (pool, soil, cover) = (self.pool.quiet(i), self.soil.quiet(i), self.cover.quiet(i));
                 share_heat(t, pool, soil, area, dt);
                 if !cover.is_empty() {
@@ -648,7 +660,7 @@ impl Ground {
                 }
                 air.exchange(t, pool, i, 1.0, dt, wind, 0.);
                 let was = pool.stuff;
-                let left = surface_turn(t, pool, true, dt);
+                let left = surface_turn(t, pool, airy, dt);
                 if left.vapor > 0. && !pool.boiling {
                     events.push(Event { what: What::Boil, at, size: left.vapor, stuff: was });
                 }
@@ -656,6 +668,7 @@ impl Ground {
                 air.take(i, &left);
                 if left.vapor > 0. { self.melts.steams.push((i, left.vapor)); }
                 glow += pool.burn;
+                if pool.burn > 0. && t.get(was).phase == Phase::Liquid { self.melts.alight.insert(i); }
                 flames.extend(Flame::over(pool, at, left.flame));
                 self.pool_events(t, i, was, &left, at, events);
             }
@@ -674,6 +687,20 @@ impl Ground {
             }
         }
         (fell, most)
+    }
+
+    /// What withered over a column gave its sap back: the soil takes what it has room for.
+    pub(crate) fn sap(&mut self, t: &Table, i: usize, kg: f32, temp: f32) {
+        let soil = &mut self.soil[i];
+        let takes = kg.min((soil.water_room(t) - soil.water).max(0.));
+        soil.add_water(t, takes, temp);
+        self.pour(t, i, t.water, kg - takes, temp);
+    }
+
+    /// The part of what grows on a column that is alive.
+    fn alive(&self, t: &Table, i: usize) -> f32 {
+        let c = &self.cover[i];
+        if t.get(c.stuff).withered { 0. } else { c.mass / (c.mass + c.dead(t)).max(1e-6) }
     }
 
     fn pool_events(&mut self, t: &Table, i: usize, was: StuffId, left: &Left, at: [f32; 3], events: &mut Vec<Event>) {
@@ -699,6 +726,7 @@ impl Ground {
         if p.ash > 0. || t.get(p.stuff).phase == Phase::Solid || self.ice(i) > 0. {
             let (before, hard) = (self.ice(i), self.hardened(i));
             self.solid_surface(t, i, true);
+            if self.drift.lies(i) && self.ice(i) > before { self.freezes_in(t, i, self.ice(i) - before); }
             let p = &self.pool[i];
             if hard || self.hardened(i) {
                 // No ice: it is seen by its crust.
@@ -710,9 +738,9 @@ impl Ground {
         }
     }
 
-    /// What a flame meets first on a cell, and what shines on it.
+    /// What a flame meets first on a cell, and what shines on it. A liquid that burns takes it however thin it lies.
     pub(crate) fn outer(&self, t: &Table, i: usize) -> Layer {
-        if self.depth(t, i) > DROWN || self.ice(i) > 0. {
+        if self.depth(t, i) > DROWN || self.ice(i) > 0. || self.pool[i].mass > 0. && crate::place::burns(t, self.pool[i].stuff) {
             Layer::Pool
         } else if !self.cover[i].is_empty() {
             Layer::Cover
@@ -737,6 +765,12 @@ impl Ground {
         }
     }
 
+    /// What lies outermost on a column, under what swims on that.
+    pub(crate) fn outside_of(&mut self, t: &Table, i: usize) -> &mut Place {
+        let layer = self.outer(t, i);
+        &mut self.layer_mut(layer)[i]
+    }
+
     /// A flame heats what lies on top of every cell it reaches.
     pub fn lick(&mut self, t: &Table, flame: &Flame, wind: (f32, f32), dt: f32) {
         let r = flame.width() + 0.4 * (wind.0.abs() + wind.1.abs()).min(8.0) * 0.12 + self.cell;
@@ -759,15 +793,14 @@ impl Ground {
                     bathe(t, film, flame.temp, most, most * flame.area, dt);
                     continue;
                 }
-                let layer = self.outer(t, i);
-                let top = &mut self.layer_mut(layer)[i];
-                bathe(t, top, flame.temp, most, most * flame.area, dt);
+                bathe(t, self.outside_of(t, i), flame.temp, most, most * flame.area, dt);
             }
         }
     }
 
     /// What soil grows comes up where the soil is damp and warm, and takes its water from the soil. What
-    /// stands on it is as green as the soil has lately been damp.
+    /// stands on it is as green as the soil has lately been damp, and what of it withered is not green at all. The new comes
+    /// up among that, and takes its place.
     pub(crate) fn grow(&mut self, cells: impl Iterator<Item = usize>, t: &Table, sun: f32, dt: f32) {
         let area = self.area();
         for i in cells {
@@ -777,7 +810,7 @@ impl Ground {
                 0.0
             } else {
                 let (now, want) = (self.green[i], lush(damp));
-                now + (want - now) * (dt / if want > now { DRINK } else { WILT }).min(1.0)
+                (now + (want - now) * (dt / if want > now { DRINK } else { WILT }).min(1.0)).min(self.alive(t, i))
             };
             let plant = t.get(self.soil[i].stuff).grows;
             if plant == NONE || self.depth(t, i) > DROWN || self.ice(i) > 0. {
@@ -786,8 +819,11 @@ impl Ground {
             let warm = (4.0..40.0).contains(&self.soil[i].temp);
             let c = self.cover.quiet(i);
             let washes = |stuff: StuffId| damp > 0.3 && (t.get(stuff).burnt || stuff == t.get(plant).torn);
-            // Through what lies there no thicker than dust it comes up all the same.
-            let thin = !c.is_empty() && c.stuff != plant && !washes(c.stuff) && c.burn <= 0.
+            let wash = washes_in(damp) * area * dt;
+            // Through what lies there no thicker than dust it comes up all the same, and through ash as soon as the soil
+            // has some of it, unless that is where it burnt itself.
+            let fed = self.soil[i].ash > 0. && t.get(c.stuff).feeds > 0. && c.left() > 0.5;
+            let thin = !c.is_empty() && c.stuff != plant && (fed || !washes(c.stuff)) && c.burn <= 0.
                 && c.mass + c.ash < crate::aside::THIN * area * t.get(c.stuff).density;
             if c.is_empty() || thin {
                 if damp > 0.3 && warm {
@@ -801,14 +837,30 @@ impl Ground {
                     self.cover[i].water = sap;
                     self.soil[i].water -= sap;
                     self.heap(t, i, &dust);
+                    self.green[i] = self.green[i].min(self.alive(t, i));
                 }
             } else if c.stuff == plant {
+                // As it withered it grew no less than it can.
+                c.full = c.full.max(t.get(plant).load * area);
                 // What fire left of it before washes away under it as it does where nothing grows.
-                if c.ash > 0. && washes(c.ash_of) { c.ash -= (WASHES * area * dt).min(c.ash); }
+                if c.ash > 0. && washes(c.ash_of) {
+                    let kg = wash.min(c.ash);
+                    c.ash -= kg;
+                    self.soil.quiet(i).takes_in(t, c.ash_of, kg);
+                }
                 if damp > 0.15 && warm && sun > 0.05 && c.mass < c.full && c.burn <= 0.0 {
-                    let kg = (GROW * c.full * damp.min(1.0) * dt).min(c.full - c.mass);
-                    c.mass += kg;
                     let soil = self.soil.quiet(i);
+                    let feeds = t.get(soil.ash_of).feeds;
+                    let fast = if soil.ash * feeds > 0. { FED } else { 1. };
+                    let kg = (fast * GROW * c.full * damp.min(1.0) * dt).min(c.full - c.mass);
+                    let dead = c.dead(t);
+                    c.mass += kg;
+                    if dead > 0. { c.ash = (dead - kg).max(0.); }
+                    // What feeds it is used up by that.
+                    if fast > 1. {
+                        soil.ash -= (kg / feeds).min(soil.ash);
+                        if soil.ash < 1e-5 { (soil.ash, soil.ash_of) = (0., NONE); }
+                    }
                     let sap = kg.min(soil.water).min((c.water_room(t) - c.water).max(0.));
                     c.water += sap;
                     soil.water -= sap;
@@ -816,7 +868,9 @@ impl Ground {
             } else if washes(c.stuff) {
                 // What is left of a fire, or of what grew here and was torn, washes into wet soil; then
                 // the soil can grow again. What else lies there stays, as itself, and so does the water.
-                c.loses((WASHES * area * dt).min(c.mass));
+                let kg = wash.min(c.mass);
+                c.loses(kg);
+                self.soil.quiet(i).takes_in(t, c.stuff, kg);
                 if c.mass <= 1e-5 {
                     let (water, temp) = (c.water, c.temp);
                     self.soil[i].charge += c.charge;
@@ -899,10 +953,25 @@ pub(crate) fn surface_turn(t: &Table, p: &mut Place, air: bool, dt: f32) -> Left
     }
 }
 
+/// Kilograms of what fire left that soil so wet takes from a square metre in a second.
+pub(crate) fn washes_in(damp: f32) -> f32 {
+    WASHES * (1. + (SOAKS_IN - 1.) * ((damp - 0.3) / 0.7).clamp(0., 1.))
+}
+
+impl Place {
+    /// What was washed into the soil is kept in it as long as it feeds what grows there.
+    pub(crate) fn takes_in(&mut self, t: &Table, stuff: StuffId, kg: f32) {
+        if kg <= 0. || t.get(stuff).feeds <= 0. || self.ash > 0. && self.ash_of != stuff { return; }
+        self.ash += kg;
+        self.ash_of = stuff;
+    }
+}
+
 /// Standing water sinks into soil that has room.
 pub(crate) fn sinks(t: &Table, area: f32, water: &mut Place, soil: &mut Place, dt: f32) {
     let room = (soil.water_room(t) - soil.water).max(0.0);
-    let kg = (SINK * area * t.get(soil.stuff).seep * dt).min(room).min(water.mass);
+    let open = 1. - crate::frozen::frozen(t.get(soil.stuff), soil.temp, soil.wet(t));
+    let kg = (SINK * area * t.get(soil.stuff).seep * open * dt).min(room).min(water.mass);
     water.mass -= kg;
     soil.add_water(t, kg, water.temp);
 }
