@@ -51,7 +51,7 @@ const RIPS: f32 = 2.;
 /// How much of its swing a frame loses, as a share of what would stop it at once. No more than so far, metres, it is seen to
 /// swing; and what swings less than so far, or so many metres a second, is at rest.
 const LOSES: f32 = 0.12;
-const SWINGS: f32 = 0.5;
+pub(crate) const SWINGS: f32 = 0.5;
 /// What droops does so as slowly as this, and by less than so many metres it is not seen.
 const GIVING: f32 = 5.;
 const SEEN: f32 = 0.006;

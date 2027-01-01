@@ -16,6 +16,7 @@ use crate::bends::{boxed, Crack, Pull, Solid};
 use crate::fields::Fields;
 use crate::ground::Ground;
 use crate::holds::{other_end, Hold, Holds, Reserve, Stood, BUILT};
+use crate::jolt::SWINGS;
 use crate::statics::{Tie, GROUND, V6};
 use crate::stuff::Table;
 use crate::sums::{squeeze, wide, Body, Desk, Held, Joint, Large, Stands, Sum, Task, TIE};
@@ -695,14 +696,21 @@ impl Holds {
                 Some(o) => goes(*seen.get(&o).filter(|_| done.contains(&o))?, o, at),
             } - goes(own, id, at)))).collect();
             let worst = gaps.iter().map(|g| g.1.length()).fold(0., f32::max);
+            let n = gaps.len() as f32;
+            let (at, by) = (gaps.iter().map(|g| g.0).sum::<V>() / n, gaps.iter().map(|g| g.1).sum::<V>() / n);
+            let (mut here, mut turn) = (goes(own, id, at), own[1]);
             if worst > OPENS {
-                let n = gaps.len() as f32;
-                let (at, by) = (gaps.iter().map(|g| g.0).sum::<V>() / n, gaps.iter().map(|g| g.1).sum::<V>() / n);
                 let wide = gaps.iter().map(|g| (g.0 - at).length_squared()).sum::<f32>();
                 let tips = if wide > 0.02 { gaps.iter().map(|g| (g.0 - at).cross(g.1 - by)).sum::<V>() / wide } else { V::ZERO };
-                let (mid, share) = (s.held(id).map_or(at, |th| V::from(th.pos)), 1. - OPENS / worst);
-                seen.insert(id, [own[0] + (by + tips.cross(mid - at)) * share, own[1] + tips * share]);
+                let share = 1. - OPENS / worst;
+                (here, turn) = (here + by * share, turn + tips * share);
             }
+            // Nothing is seen farther off its place than `SWINGS`: what would be, or would take there what is joined to it, turns less.
+            let mid = s.held(id).map_or(at, |th| V::from(th.pos));
+            let less = joins(id).map(|j| j.0).chain([mid]).map(|p| turn.cross(p - at)).filter(|more| (here + *more).length() > SWINGS)
+                .map(|more| ((SWINGS - here.length()) / more.length().max(1e-6)).clamp(0., 1.)).fold(1., f32::min);
+            turn *= less;
+            seen.insert(id, [here + turn.cross(mid - at), turn]);
             done.insert(id);
             next.extend(joins(id).filter_map(|j| j.1).filter(|o| seen.contains_key(o) && met.insert(*o)));
         }
