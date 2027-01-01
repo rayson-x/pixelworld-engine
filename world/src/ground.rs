@@ -936,7 +936,8 @@ impl Place {
 /// Standing water sinks into soil that has room.
 pub(crate) fn sinks(t: &Table, area: f32, water: &mut Place, soil: &mut Place, dt: f32) {
     let room = (soil.water_room(t) - soil.water).max(0.0);
-    let kg = (SINK * area * t.get(soil.stuff).seep * dt).min(room).min(water.mass);
+    let open = 1. - crate::frozen::frozen(t.get(soil.stuff), soil.temp, soil.wet(t));
+    let kg = (SINK * area * t.get(soil.stuff).seep * open * dt).min(room).min(water.mass);
     water.mass -= kg;
     soil.add_water(t, kg, water.temp);
 }

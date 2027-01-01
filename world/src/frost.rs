@@ -4,7 +4,6 @@ use crate::breaks::Knock;
 use crate::ground::Ground;
 use crate::stuff::{Phase, Table};
 use crate::World;
-use std::time::Instant;
 
 /// Refit the collision surface every half millimetre and at either end of a transition.
 const REFIT: f32 = 0.0005;
@@ -15,8 +14,6 @@ const BULK: f32 = 100_000.;
 pub(crate) struct Frost {
     // Allocate on the first freeze. Metres now and at the last collision update.
     depths: Vec<[f32; 2]>,
-    count: usize,
-    restore: bool,
     growing: Vec<(usize, f32)>,
 }
 
@@ -48,8 +45,6 @@ impl Ground {
         if frost.depths.is_empty() {
             frost.depths = crate::squares::blank(self.height.len());
         }
-        frost.count += (old == 0.) as usize;
-        frost.count -= (depth == 0.) as usize;
         let [now, last] = &mut frost.depths[i];
         *now = depth;
         let dy = depth - old;
@@ -71,31 +66,6 @@ impl Ground {
 }
 
 impl World {
-    pub(crate) fn footing(&mut self) {
-        let g = &mut self.ground;
-        if g.frost.count == 0 && !g.frost.restore {
-            return;
-        }
-        let start = Instant::now();
-        g.frost.restore = g.frost.count != 0;
-        for th in self.things.moving() {
-            let (true, Some(body)) = (th.free, th.body) else {
-                continue;
-            };
-            let under = g.at(th.pos[0], th.pos[2]).and_then(|i| {
-                if g.ice(i) == 0. || th.base() > g.height[i] + 0.025 {
-                    return None;
-                }
-                let p = &g.pool[i];
-                let floor = if p.ash > 0. { p.ash_of } else { p.stuff };
-                Some(self.table.get(floor).friction)
-            });
-            self.bodies
-                .friction(body, self.table.get(th.place.stuff).friction, under);
-        }
-        self.spent.phase += start.elapsed().as_secs_f64();
-    }
-
     /// As in a crush, compare the available work with strength times volume.
     /// Squeezing by d against a linearly rising pressure costs ½ P A d.
     pub(crate) fn wedge(&mut self) {
@@ -169,8 +139,6 @@ impl Ground {
     pub(crate) fn set_ice(&mut self, i: usize, deep: f32) {
         if self.ice(i) == deep { return; }
         if self.frost.depths.is_empty() { self.frost.depths = crate::squares::blank(self.height.len()); }
-        self.frost.count += usize::from(self.ice(i) == 0.);
-        self.frost.count -= usize::from(deep == 0.);
         self.frost.depths[i] = [deep; 2];
     }
 }
