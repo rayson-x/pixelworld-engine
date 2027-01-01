@@ -993,7 +993,8 @@ fn leaf_area(cell_area: f32, amount: f32) -> f32 {
 fn skipping_an_inactive_line_is_exact() {
     let t = Table::built_in();
     for stuff in t.all() {
-        let limits = stuff.lines.iter().chain(&t.get(t.water).lines).map(|line| line.at);
+        // A wet line uses negative infinity to say no temperature can cross it.
+        let limits = stuff.lines.iter().chain(&t.get(t.water).lines).map(|line| line.at).filter(|v| v.is_finite());
         for temp in limits.flat_map(|v| [v - 0.01, v, v + 0.01]).chain([20.]) {
             for (mass, water, burn, air) in [(1., 0., 0., true), (1., 0.2, 0., true), (1., 0., 1., false), (1e-7, 0., 0., true)] {
                 let mut p = Place { water, burn, ..Place::of(stuff.id, mass, 0.25, temp) };
@@ -1004,5 +1005,19 @@ fn skipping_an_inactive_line_is_exact() {
                 assert_eq!(format!("{p:?} {fast:?}"), format!("{q:?} {full:?}"));
             }
         }
+    }
+}
+
+#[test]
+fn a_wet_line_still_runs_at_room_temperature() {
+    let t = Table::built_in();
+    for water in [0., 0.2] {
+        let mut p = Place { water, ..Place::of(t.id("quicklime"), 1., 0.25, 20.) };
+        let mut q = p;
+        let fast = surface_turn(&t, &mut p, 1., crate::TICK);
+        let full = crate::place::turn(&t, &mut q, true, crate::TICK);
+        assert_eq!(format!("{p:?} {fast:?}"), format!("{q:?} {full:?}"));
+        assert_eq!(p.mass < 1. && p.temp > 20. && p.water < water, water > 0.);
+        assert_eq!(fast.fell.iter().any(|&(id, kg)| id == t.id("slaked_lime") && kg > 0.), water > 0.);
     }
 }
