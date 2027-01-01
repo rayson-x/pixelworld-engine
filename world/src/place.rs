@@ -51,6 +51,8 @@ const MILD: f32 = 20.;
 const DRY: f32 = 0.1;
 /// °C: nothing given to a place from outside makes it colder than liquid air.
 const COLDEST: f32 = -190.;
+/// And nothing makes it hotter than this: what little there is of it is gone before.
+const GLARING: f32 = 3000.;
 /// What melts has all its strength below such a part of its melting point, both over absolute zero, and next to none from such a
 /// part of it on: what bends, and what breaks. Below `WARM` °C nothing in the table is soft.
 const SOFT: [f32; 2] = [0.45, 0.72];
@@ -481,7 +483,7 @@ impl Place {
     /// The same on so many square metres of it. What is larger than that gets hot there, and follows as under a flame.
     /// What conducts well takes it along itself at once, and past `SPOT` a place does not keep it to itself.
     pub fn heat_patch(&mut self, t: &Table, kj: f32, lit: f32) {
-        let kj = kj.max(self.takes(t, f32::NEG_INFINITY));
+        let kj = kj.max(self.takes(t, f32::NEG_INFINITY)).min((GLARING - self.temp).max(0.) * self.cap(t));
         let (skin, body) = self.caps(t);
         // What burns catches on its very outside, as under a flame.
         let outer = if burns(t, self.stuff) { self.scorches(t) } else { crate::melts::outside(t, self.stuff) };
@@ -553,6 +555,9 @@ impl Place {
     /// Rule 2 within it: what only its outside has goes on into the rest.
     pub(crate) fn evens(&mut self, t: &Table, dt: f32) {
         if self.owed == 0. { return; }
+        // What melts or boils off outside stays as warm as it does that at, however much heat comes: the rest of it owes no more
+        // than it takes to get that warm from a mild day.
+        self.owed = self.owed.min((self.temp - MILD).max(0.) * self.cap(t));
         let q = if self.owed < 0.01 { self.owed } else { self.owed * (1. - crate::math::exp(-dt / EVENS)) };
         let whole = self.temp - q / self.cap(t);
         self.temp = self.shares(q / self.cap(t));
@@ -645,8 +650,9 @@ pub(crate) fn breath(wind: f32) -> f32 { 1. + ((wind - BREEZE) / FANS).clamp(0.,
 const BREEZE: f32 = 4.5;
 const FANS: f32 = 4.;
 const FANNED: f32 = 2.5;
-/// And the more air the hotter it burns: by such a part for as much again.
+/// And the more air the hotter it burns: by such a part for as much again, but no wind brings a fire to where stone melts.
 const HOTTER: f32 = 0.13;
+const HOTTEST: f32 = 1140.;
 
 /// The same with so many times the air it gets on a mild day; 0: none.
 pub(crate) fn fanned(t: &Table, p: &mut Place, air: f32, dt: f32) -> Left {
@@ -765,7 +771,7 @@ fn run_lines(
             hard *= (*mass / p.full / FADE).sqrt().clamp(EMBERS, 1.0);
         }
         // The wind fans it: it goes faster, and it is hotter.
-        let (fans, flame) = if line.air && line.heat > 0. { (air, line.flame * (1. + HOTTER * (air - 1.))) } else { (1., line.flame) };
+        let (fans, flame) = if line.air && line.heat > 0. { (air, (line.flame * (1. + HOTTER * (air - 1.))).min(HOTTEST.max(line.flame))) } else { (1., line.flame) };
         let mut kg = line.rate * p.area * hard * fans * dt;
         if pulls_back && line.heat != 0.0 {
             let all = past * cap / line.heat.abs();

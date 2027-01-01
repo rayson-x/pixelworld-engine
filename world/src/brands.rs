@@ -37,7 +37,11 @@ impl Spray {
     /// It comes to rest on that, which catches from it if it can.
     pub(crate) fn lights(&mut self, t: &Table, on: &mut Place) {
         let kj = GIVES * self.kg * t.get(self.stuff).heat * (self.temp - on.temp).max(0.);
+        let most = self.temp.max(on.temp);
         on.heat_patch(t, kj, SPOT);
+        // Nothing gets hotter from it than it is itself.
+        let over = on.temp - most;
+        if over > 0. { on.temp -= over; on.owed = (on.owed - over * on.cap(t)).max(0.); }
         self.temp = 60.;
     }
 }

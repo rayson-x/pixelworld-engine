@@ -105,7 +105,7 @@ impl World {
                 // What lies on the ground in a blanket, or less than nought: on what stands over it.
                 let lies = g.drifted(t, i);
                 // What stands in the water lifts it, or is higher than it and has it lapping all round.
-                [depth + if deep > crate::ground::FILM { g.blocked(i) } else { g.laps(t, i) }, p.temp, frozen, if lies > 0. { lies } else { -g.capped(t, i) }]
+                [depth + g.lifts(t, i), p.temp, frozen, if lies > 0. { lies } else { -g.capped(t, i) }]
             }),
             "soil" => each(over, put, |i| {
                 let (s, c) = (&g.soil[i], &g.cover[i]);

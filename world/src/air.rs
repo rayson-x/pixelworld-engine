@@ -296,7 +296,7 @@ impl Air {
         let goes = more * (dt - TICK).max(0.) * (4. * SPREAD / (self.cell * self.cell) + wind / self.cell);
         // What was heated from one side is as hot as that there only: over half of its outside it is no warmer than all
         // of it.
-        let cooler = 0.5 * p.owed / p.cap(t);
+        let cooler = 0.5 * (p.temp - p.through(t));
         p.temp -= cooler;
         self.exchange(t, p, i, open, dt, wind, goes);
         p.temp += cooler;

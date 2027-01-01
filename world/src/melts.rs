@@ -584,7 +584,7 @@ impl World {
             }
             // What has melted gives off its heat to the ground under it and to the sky, sooner than it does in truth.
             let p = g.pool[i];
-            if casts(t, p.stuff) { g.pool.quiet(i).temp -= COOLS * area * (p.temp - 20.).max(0.) * dt / p.cap(t); }
+            if casts(t, p.stuff) { g.pool.quiet(i).temp -= (p.temp - 20.).max(0.) * (1. - crate::math::exp(-COOLS * area * dt / p.cap(t))); }
             // It lights what grows on it and beside it.
             let top = if g.depth(t, i) + g.ice(i) > FILM { g.pool[i].temp } else { g.soil[i].temp };
             if top > GLOWS {

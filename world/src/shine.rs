@@ -269,9 +269,10 @@ impl World {
         let World { table: t, things, shine, .. } = self;
         for (b, area) in on {
             let Some(p) = things.get_mut(b).map(|th| &mut th.place).filter(|p| p.burn <= 0. && p.temp < hot) else { continue };
+            let cold = p.temp;
             let kj = shone(t, p, hot, TOUCHES * (hot - p.temp), area, shine.time);
             let p = &mut things.get_mut(id).unwrap().place;
-            p.temp -= kj / p.cap(t);
+            p.temp -= (kj / p.cap(t)).min(0.5 * (p.temp - cold).max(0.));
         }
     }
 

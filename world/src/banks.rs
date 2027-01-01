@@ -19,6 +19,8 @@ const EASY: f32 = 0.6;
 const WASHED: f32 = 2.5;
 /// Metres that are taken off a column, or laid on it, at once.
 const COAT: f32 = 0.02;
+/// Metres of water on top of what stands in a column that only wet it.
+const WET_TOP: f32 = 0.05;
 /// The part of what floats in it that slow water lets fall in a second.
 const SETTLES: f32 = 0.7;
 
@@ -28,10 +30,21 @@ impl Ground {
         self.full.get(i).copied().unwrap_or(0.)
     }
 
+    /// Metres that the water of a column is to be drawn higher than it is deep, for what stands in it. What is wet on top is
+    /// not under water: there, and where there is none, it is the water beside it that laps round it.
+    pub(crate) fn lifts(&self, t: &crate::stuff::Table, i: usize) -> f32 {
+        if self.floods(t, i) { self.blocked(i) } else { self.laps(t, i) }
+    }
+
+    /// Whether the water of a column is more than the wet top of what stands there.
+    fn floods(&self, t: &crate::stuff::Table, i: usize) -> bool {
+        self.depth(t, i) > if self.blocked(i) > 0. { WET_TOP } else { FILM }
+    }
+
     /// Metres of water to draw on a column that is filled up higher than the water beside it stands.
-    pub(crate) fn laps(&self, t: &crate::stuff::Table, i: usize) -> f32 {
+    fn laps(&self, t: &crate::stuff::Table, i: usize) -> f32 {
         if self.blocked(i) == 0. { return 0.; }
-        let beside = self.beside(i).into_iter().flatten().filter(|&j| self.depth(t, j) > FILM);
+        let beside = self.beside(i).into_iter().flatten().filter(|&j| self.floods(t, j));
         beside.map(|j| self.height[j] + self.blocked(j) + self.depth(t, j) - self.height[i]).fold(0., f32::max).min(self.blocked(i))
     }
 
