@@ -14,6 +14,8 @@ use crate::ground::Ground;
 use crate::things::{Shape, Slots, Thing, ThingId};
 
 mod beds;
+#[cfg(test)]
+mod rain;
 
 /// Seconds between two steps of motion.
 pub const STEP: f32 = 1.0 / 60.0;
