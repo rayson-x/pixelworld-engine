@@ -3146,6 +3146,26 @@ fn dynamic_bodies<'a>(bodies: &'a RigidBodySet, dynamic: &'a Slots) -> impl Iter
     })
 }
 
+#[cfg(test)]
+const UPRIGHT: [f32; 4] = [0., 0., 0., 1.];
+
+/// A flat, still yard. Keep the handles so tests can step just the bodies.
+#[cfg(test)]
+fn blocks(parts: &[(&str, Shape, [f32; 3], [f32; 4], bool)]) -> (crate::World, Vec<Body>) {
+    use crate::sky::Pin;
+    let mut world = crate::World::new(20, 20, 0.5, 1);
+    for pin in [Pin::WindX, Pin::WindZ, Pin::Rain, Pin::Storm] {
+        world.sky.pin(pin, Some(0.));
+    }
+    let ids: Vec<_> = parts.iter().map(|&(stuff, ref shape, pos, rot, held)| world.add(crate::things::Spec {
+        stuff: world.table.id(stuff), shape: shape.clone(), pos, rot, held,
+        vessel: 0., water: 0., assembly: 0, cast: Default::default(),
+    })).collect();
+    world.begin();
+    let bodies = ids.into_iter().map(|id| world.thing(id).unwrap().body.unwrap()).collect();
+    (world, bodies)
+}
+
 #[test]
 fn a_piece_made_loose_before_begin_moves_on_the_first_step() {
     let mut w = crate::World::new(20, 20, 0.5, 1);
@@ -3171,7 +3191,7 @@ fn moving_slots_follow_release_and_reuse() {
     assert_eq!(w.things.len(), 129);
     assert!(w.things.remove(64).is_none());
     w.things.recycle(&[64]);
-    w.things.rested();
+    for _ in 0..crate::things::RESTS { w.things.pass(); }
     let replacement = w.add(crate::things::Spec { stuff: w.table.id("wood"), shape, pos: [8., 0.1, 8.],
         rot: UPRIGHT, held: true, vessel: 0., water: 0., assembly: 0, cast: Default::default() });
     assert_eq!(replacement, 64);
