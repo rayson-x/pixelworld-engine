@@ -1,0 +1,217 @@
+# 身体表。一段一种身体；加一种 = 加一段，不用改代码。身体由几节材料连成，自己站、走、跑，过了线就软下来（world/src/folk.rs）。
+#
+# stuff    肉是什么做的（stuff.toml 里的名字），哪一节要用别的，在那一节里写
+# wears    身上穿的（或者长的毛）是什么料：火燎上一秒先着的是它，湿透了就不着
+# walk run 走、跑多快（米/秒）
+# spin     一秒最多转过多少度
+# stride   走一个来回（左右各一步）多远（米）
+# level    躯干跟着地面的坡倾多少：0 总是直立，1 顺着坡（四条腿的）
+#
+# part：一节一节，先写的在前，后写的连在前面的上面；第一节是骨盆（四条腿的是躯干），腿把它撑在它自己的高度上
+#   name    名字，照骨头起，模型按它套
+#   of      连在哪一节上        joint  连接点（站直时，米：脚底 y = 0，右边 +X，前面 -Z）
+#   box = [宽, 高, 厚] / rod = [粗, 长] / ball = 粗        at  站直时这一节的中心
+#   turns   从站直的样子起，绕 X、Y、Z 最多转到多少度：[[最少, 最多], …]。只写一组就是只能绕 X 弯的（肘、膝）。绕 X 正的是往前抬
+#   rest    平时站着就转过的度数
+#   pair    左右各一节：照右边的写，名字后面自动加 _r 和 _l，左边差半拍
+#   swing   走起来前后摆多少度       bend  往前摆的时候再弯多少度       beat  差几拍（0..1）
+#   fold    蹲下、落地、爬起来时弯多少份（大腿 1，小腿 -2）
+#   flail   站不稳、着火、扑腾的时候乱挥多少度
+#   foot    true：这一节踩地，站着的时候跨过地上的东西
+#   vital   伤在这里算几倍，不写时 1
+#   look    占位的画面用哪种颜色（game/view/limbs.gd）
+
+[person]
+stuff = "flesh"
+wears = "cloth"
+walk = 1.3
+run = 4.2
+spin = 420
+stride = 1.45
+level = 0
+
+[[person.part]]
+name = "pelvis"
+box = [0.30, 0.19, 0.19]
+at = [0, 0.96, 0]
+look = "legs"
+
+[[person.part]]
+name = "spine"
+of = "pelvis"
+box = [0.37, 0.46, 0.21]
+at = [0, 1.27, 0]
+joint = [0, 1.05, 0]
+turns = [[-25, 45], [-35, 35], [-25, 25]]
+flail = 14
+vital = 1.3
+look = "coat"
+
+[[person.part]]
+name = "head"
+of = "spine"
+ball = 0.24
+at = [0, 1.635, 0]
+joint = [0, 1.51, 0]
+turns = [[-35, 40], [-60, 60], [-30, 30]]
+flail = 10
+vital = 2.5
+look = "head"
+
+[[person.part]]
+name = "upperarm"
+of = "spine"
+pair = true
+rod = [0.095, 0.30]
+at = [0.24, 1.32, 0]
+joint = [0.21, 1.46, 0]
+turns = [[-50, 170], [-60, 60], [-8, 150]]
+rest = [-4, 0, 9]
+swing = -26
+flail = 95
+vital = 0.4
+look = "coat"
+
+[[person.part]]
+name = "lowerarm"
+of = "upperarm"
+pair = true
+rod = [0.08, 0.33]
+at = [0.24, 1.005, 0]
+joint = [0.24, 1.17, 0]
+turns = [[0, 140]]
+rest = [16, 0, 0]
+swing = -8
+flail = 45
+vital = 0.3
+look = "skin"
+
+[[person.part]]
+name = "thigh"
+of = "pelvis"
+pair = true
+rod = [0.15, 0.44]
+at = [0.085, 0.66, 0]
+joint = [0.085, 0.88, 0]
+turns = [[-30, 115], [-30, 30], [-35, 35]]
+swing = 27
+fold = 1
+flail = 14
+vital = 0.5
+look = "legs"
+
+[[person.part]]
+name = "calf"
+of = "thigh"
+pair = true
+rod = [0.12, 0.43]
+at = [0.085, 0.235, 0]
+joint = [0.085, 0.45, 0]
+turns = [[-140, 0]]
+rest = [-3, 0, 0]
+bend = -46
+fold = -2
+flail = 12
+foot = true
+vital = 0.4
+look = "boots"
+
+[deer]
+stuff = "flesh"
+wears = "cloth"
+walk = 1.1
+run = 7.0
+spin = 300
+stride = 1.5
+level = 1
+
+[[deer.part]]
+name = "pelvis"
+box = [0.27, 0.33, 0.92]
+at = [0, 0.83, 0]
+vital = 1.2
+look = "fur"
+
+[[deer.part]]
+name = "neck"
+of = "pelvis"
+rod = [0.15, 0.44]
+at = [0, 1.15, -0.42]
+joint = [0, 0.95, -0.42]
+turns = [[-70, 30], [-40, 40], [-25, 25]]
+rest = [-32, 0, 0]
+flail = 16
+vital = 1.5
+look = "fur"
+
+[[deer.part]]
+name = "head"
+of = "neck"
+box = [0.14, 0.15, 0.32]
+at = [0, 1.40, -0.50]
+joint = [0, 1.37, -0.42]
+turns = [[-30, 60], [-45, 45], [-20, 20]]
+rest = [20, 0, 0]
+flail = 14
+vital = 2.5
+look = "fur"
+
+[[deer.part]]
+name = "upperarm"
+of = "pelvis"
+pair = true
+rod = [0.10, 0.36]
+at = [0.09, 0.505, -0.35]
+joint = [0.09, 0.68, -0.35]
+turns = [[-60, 70], [-10, 10], [-15, 15]]
+swing = 24
+fold = 1
+flail = 14
+vital = 0.4
+look = "fur"
+
+[[deer.part]]
+name = "lowerarm"
+of = "upperarm"
+pair = true
+rod = [0.065, 0.33]
+at = [0.09, 0.185, -0.35]
+joint = [0.09, 0.34, -0.35]
+turns = [[-130, 0]]
+bend = -50
+fold = -2
+flail = 10
+foot = true
+vital = 0.3
+look = "hoof"
+
+[[deer.part]]
+name = "thigh"
+of = "pelvis"
+pair = true
+rod = [0.14, 0.36]
+at = [0.09, 0.505, 0.35]
+joint = [0.09, 0.68, 0.35]
+turns = [[-70, 60], [-10, 10], [-15, 15]]
+swing = 24
+beat = 0.5
+fold = -1
+flail = 14
+vital = 0.4
+look = "fur"
+
+[[deer.part]]
+name = "calf"
+of = "thigh"
+pair = true
+rod = [0.065, 0.33]
+at = [0.09, 0.185, 0.35]
+joint = [0.09, 0.34, 0.35]
+turns = [[0, 130]]
+bend = 42
+beat = 0.5
+fold = 2
+flail = 10
+foot = true
+vital = 0.3
+look = "hoof"

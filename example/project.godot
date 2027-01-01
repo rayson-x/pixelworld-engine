@@ -1,0 +1,16 @@
+; A small world to play with. Build the library first: ../build.sh
+config_version=5
+
+[application]
+
+config/name="pixelworld example"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.6", "Mobile")
+
+[physics]
+
+common/physics_ticks_per_second=60
+
+[rendering]
+
+renderer/rendering_method="mobile"

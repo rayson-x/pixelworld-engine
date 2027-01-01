@@ -1,0 +1,7 @@
+target/
+.DS_Store
+.godot/
+*.import
+addon/pixelworld/bin/
+example/addons/
+*.log

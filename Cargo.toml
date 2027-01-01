@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = ["world", "bridge"]
+exclude = ["third"]
+
+# Three calls in it changed, so that every machine works out the same (WORLD.md §3).
+[patch.crates-io]
+glamx = { path = "third/glamx" }
+
+# Always fully optimised: the game is played on this build. Nothing for a debugger: that is most of what a build
+# takes up on the disk, and a panic says its line without it.
+[profile.dev]
+opt-level = 3
+debug = false
+
+[profile.release]
+opt-level = 3
+lto = "thin"

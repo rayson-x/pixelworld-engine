@@ -1,0 +1,4 @@
+# A product and a sum in one go (`f64::mul_add`), which `statics` lives on. Without it a processor of this kind would work
+# each of them out by hand, many times slower. Every one of the last ten years has it.
+[target.'cfg(target_arch = "x86_64")']
+rustflags = ["-C", "target-cpu=x86-64-v3"]

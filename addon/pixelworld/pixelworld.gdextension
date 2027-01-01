@@ -1,0 +1,16 @@
+[configuration]
+entry_symbol = "gdext_rust_init"
+compatibility_minimum = 4.6
+reloadable = true
+
+[libraries]
+macos.debug = "bin/macos/debug/libpixelworld.dylib"
+macos.release = "bin/macos/libpixelworld.dylib"
+windows.debug.x86_64 = "bin/windows/pixelworld.dll"
+windows.release.x86_64 = "bin/windows/pixelworld.dll"
+linux.debug.x86_64 = "bin/linux/libpixelworld.so"
+linux.release.x86_64 = "bin/linux/libpixelworld.so"
+android.debug.arm64 = "bin/android/arm64/libpixelworld.so"
+android.release.arm64 = "bin/android/arm64/libpixelworld.so"
+ios.debug = "bin/ios/libpixelworld.dylib"
+ios.release = "bin/ios/libpixelworld.dylib"
