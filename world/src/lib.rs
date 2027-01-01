@@ -63,6 +63,7 @@ pub mod stow;
 mod frost;
 mod melts;
 pub mod drift;
+mod firn;
 mod steam;
 pub mod stuff;
 pub mod things;

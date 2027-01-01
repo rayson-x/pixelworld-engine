@@ -567,7 +567,7 @@ impl World {
 
     /// Take what has set off a column.
     fn lifts(g: &mut Ground, t: &Table, i: usize) -> Option<Place> {
-        let (stuff, _, _, aside) = g.piece(t, i)?;
+        let (stuff, _, _, aside) = g.piece(t, i).or_else(|| g.glaze(t, i))?;
         let p = if aside {
             g.aside.remove(&(i, stuff))?
         } else if g.pool[i].stuff == stuff {
@@ -586,12 +586,12 @@ impl World {
 
     /// The columns of one piece become a thing: its top is flat as it stood, its underside as the ground it lay in, and
     /// round where nothing kept it in.
-    fn piece_of(&mut self, stuff: StuffId, lot: &[usize]) -> Option<ThingId> {
+    pub(crate) fn piece_of(&mut self, stuff: StuffId, lot: &[usize]) -> Option<ThingId> {
         let (g, t) = (&mut self.ground, &self.table);
         let (mut kg, mut heat, mut tops) = (0., 0., BTreeMap::new());
         let (mut x0, mut x1, mut z0, mut z1) = (usize::MAX, 0, usize::MAX, 0);
         for &i in lot {
-            let Some((_, deep, temp, aside)) = g.piece(t, i) else { continue };
+            let Some((_, deep, temp, aside)) = g.piece(t, i).or_else(|| g.glaze(t, i)) else { continue };
             let top = g.height[i] + if aside { deep } else { 0. };
             let Some(p) = Self::lifts(g, t, i) else { continue };
             tops.insert(i, top);

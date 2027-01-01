@@ -718,6 +718,7 @@ impl Ground {
         if p.ash > 0. || t.get(p.stuff).phase == Phase::Solid || self.ice(i) > 0. {
             let (before, hard) = (self.ice(i), self.hardened(i));
             self.solid_surface(t, i, true);
+            if self.drift.lies(i) && self.ice(i) > before { self.freezes_in(t, i, self.ice(i) - before); }
             let p = &self.pool[i];
             if hard || self.hardened(i) {
                 // No ice: it is seen by its crust.
