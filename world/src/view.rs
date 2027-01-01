@@ -111,7 +111,9 @@ impl World {
                 let (s, c) = (&g.soil[i], &g.cover[i]);
                 // What grew there and was torn or buried lies in it as straw: how much of a full sward.
                 let straw = if c.mass <= 0. || t.get(c.stuff).phase == Phase::Plant || crate::terrain::grain(t, c.stuff) { 0. } else { c.mass / (SWARD * area) };
-                [s.wet(t).min(1.0), s.temp, straw.min(1.), g.charge(i).min(1.0)]
+                // Less than nought: it is mud, and how deep.
+                let mud = (g.mud(t, i) / 0.15).min(1.);
+                [s.wet(t).min(1.0), s.temp, if mud > 0. { -mud } else { straw.min(1.) }, g.charge(i).min(1.0)]
             }),
             "air" => each(over, put, |i| [a.temp[i], a.smoke[i], a.vapor[i] / holds(a.temp[i]), a.glow[i]]),
             "wind" => each(over, put, |i| {
