@@ -14,6 +14,8 @@ use crate::ground::Ground;
 use crate::things::{Shape, Slots, Thing, ThingId};
 
 mod beds;
+#[cfg(test)]
+mod rain;
 
 /// Seconds between two steps of motion.
 pub const STEP: f32 = 1.0 / 60.0;
@@ -1090,8 +1092,28 @@ impl Bodies {
         let (id, friction) = (thing(c), c.friction());
         // What bears it pushes where it touches, and so what stands on a corner tips over and comes to lie flat.
         let arm = if n.dot(pull) < -0.5 { foot(c.shape(), &pose, n, self.phys.bodies[h].center_of_mass()) } else { Vector::ZERO };
-        let part = &self.phys.colliders[other];
-        let target = part.parent().filter(|&p| self.phys.bodies[p].is_dynamic());
+        let body = &self.phys.bodies[h];
+        let (v, mass) = (body.linvel(), body.mass().max(0.05));
+        let (tips, turn) = (arm.cross(n), body.mass_properties().effective_world_inv_inertia);
+        let closing = -(v + body.angvel().cross(arm)).dot(n);
+        let blow = |give: f32| {
+            let take = 1. / (mass.recip() + tips.dot(turn * tips) + give);
+            let impulse = (1. + if closing > 1. { BOUNCE } else { 0. }) * closing * take;
+            let slide = v - n * v.dot(n);
+            let (grip, slip) = (friction.max(BITES) * impulse, slide.length() * take);
+            (impulse, n * impulse - slide.normalize_or_zero() * grip.min(slip), slip <= grip)
+        };
+        let other_body = self.phys.colliders[other].parent();
+        // Rubble has no solver contacts to wake what it hits. Try the blow against the still face.
+        // A downward impact must also overcome the weight that holds it, unlike a steady load.
+        // Restore the moving mass and inertia before sharing the actual blow.
+        if let Some(p) = other_body.filter(|&p| closing > LANDS && self.lies(p)) {
+            let push = -blow(0.).1;
+            if self.stirs(p, push) || push.y < 0. && self.stirs(p, Vector::Y * -push.y) {
+                self.up(p);
+            }
+        }
+        let target = other_body.filter(|&p| self.phys.bodies[p].is_dynamic());
         // How readily the other gives way to a push. What is still where everything is pulled one way is
         // held against that pull: that way it does not give. Still, it is taken to go nowhere: what it
         // stirs by is not passed on to the piece, which would come down on it again with that.
@@ -1112,19 +1134,12 @@ impl Bodies {
         let path = body.translation() - from;
         let (along, came) = (path - n * path.dot(n), (-path.dot(n)).max(0.));
         let mut back = n * (deep.min(came) + (EASED * (deep - came)).clamp(0., SUNK));
-        let (v, mass) = (body.linvel(), body.mass().max(0.05));
-        let (tips, turn) = (arm.cross(n), body.mass_properties().effective_world_inv_inertia);
-        let closing = -(v + body.angvel().cross(arm)).dot(n);
         if closing > 0. {
-            let take = 1. / (mass.recip() + tips.dot(turn * tips) + give);
-            let impulse = (1. + if closing > 1. { BOUNCE } else { 0. }) * closing * take;
-            let slide = v - n * v.dot(n);
-            let (grip, slip) = (friction.max(BITES) * impulse, slide.length() * take);
-            if slip <= grip {
+            let (impulse, push, grips) = blow(give);
+            if grips {
                 // What holds it there holds it in place: it has not slid in this step either.
                 back -= along;
             }
-            let push = n * impulse - slide.normalize_or_zero() * grip.min(slip);
             body.set_linvel(v + push / mass, false);
             let keeps = if arm == Vector::ZERO { 0.5 } else { 0.95 };
             body.set_angvel(body.angvel() * keeps + turn * tips * impulse, false);
@@ -3146,6 +3161,26 @@ fn dynamic_bodies<'a>(bodies: &'a RigidBodySet, dynamic: &'a Slots) -> impl Iter
     })
 }
 
+#[cfg(test)]
+const UPRIGHT: [f32; 4] = [0., 0., 0., 1.];
+
+/// A flat, still yard. Keep the handles so tests can step just the bodies.
+#[cfg(test)]
+fn blocks(parts: &[(&str, Shape, [f32; 3], [f32; 4], bool)]) -> (crate::World, Vec<Body>) {
+    use crate::sky::Pin;
+    let mut world = crate::World::new(20, 20, 0.5, 1);
+    for pin in [Pin::WindX, Pin::WindZ, Pin::Rain, Pin::Storm] {
+        world.sky.pin(pin, Some(0.));
+    }
+    let ids: Vec<_> = parts.iter().map(|&(stuff, ref shape, pos, rot, held)| world.add(crate::things::Spec {
+        stuff: world.table.id(stuff), shape: shape.clone(), pos, rot, held,
+        vessel: 0., water: 0., assembly: 0, cast: Default::default(),
+    })).collect();
+    world.begin();
+    let bodies = ids.into_iter().map(|id| world.thing(id).unwrap().body.unwrap()).collect();
+    (world, bodies)
+}
+
 #[test]
 fn a_piece_made_loose_before_begin_moves_on_the_first_step() {
     let mut w = crate::World::new(20, 20, 0.5, 1);
@@ -3171,7 +3206,7 @@ fn moving_slots_follow_release_and_reuse() {
     assert_eq!(w.things.len(), 129);
     assert!(w.things.remove(64).is_none());
     w.things.recycle(&[64]);
-    w.things.rested();
+    for _ in 0..crate::things::RESTS { w.things.pass(); }
     let replacement = w.add(crate::things::Spec { stuff: w.table.id("wood"), shape, pos: [8., 0.1, 8.],
         rot: UPRIGHT, held: true, vessel: 0., water: 0., assembly: 0, cast: Default::default() });
     assert_eq!(replacement, 64);
@@ -3203,6 +3238,65 @@ fn rubble_passes_on_no_more_than_its_own_speed() {
     }
     println!("the stone came at {stone:.2} m/s, the board went {board:.2} at the most");
     assert!(stone > 4. && board > 0.5 && board < stone * 1.1);
+}
+
+/// An early hit on a moving board and a late one after it has lain down both pass the blow on.
+/// A chip too light to stir it still makes contact but leaves it in its bed.
+#[test]
+fn rubble_stirs_a_board_only_if_it_hits_hard_enough() {
+    let block = |half| Shape::Box { half };
+    for (half, start, wakes) in [(0.2, -5., true), (0.2, 0., true), (0.01, 0., false)] {
+        let (mut w, b) = blocks(&[
+            ("stone", block([0.1, 0.5, 0.3]), [4.6, 0.5, 5.], UPRIGHT, true),
+            ("stone", block([0.1, 0.5, 0.3]), [5.4, 0.5, 5.], UPRIGHT, true),
+            ("wood", block([0.5, 0.01, 0.3]), [5., 1.01, 5.], UPRIGHT, false),
+            ("stone", block([half; 3]), [5., 2.3, 5.], UPRIGHT, false),
+        ]);
+        if start != 0. { w.bodies.launch(b[3], Vector::Y * start); }
+        w.bodies.crumble(b[3]);
+        let (mut out, mut hit) = (Vec::new(), false);
+        for _ in 0..90 {
+            let lay = w.bodies.lies(b[2].body);
+            w.bodies.step(&w.ground, &mut out);
+            if let Some(t) = out.iter().find(|t| t.a == Some(3) && t.b == Some(2)) {
+                assert_eq!(lay, start == 0.);
+                assert_eq!(w.bodies.lies(b[2].body), !wakes);
+                let speed = w.bodies.going(b[2]).length();
+                assert_eq!(speed > 0.5, wakes);
+                assert!(speed <= t.closing * 1.001);
+                assert!(!w.bodies.phys.bodies[b[0].body].is_dynamic());
+                hit = true;
+                break;
+            }
+        }
+        assert!(hit);
+    }
+}
+
+#[test]
+fn a_stone_laid_gently_on_a_board_leaves_it_asleep() {
+    let (mut w, b) = blocks(&[
+        ("stone", Shape::Box { half: [0.1, 0.5, 0.3] }, [4.6, 0.5, 5.], UPRIGHT, true),
+        ("stone", Shape::Box { half: [0.1, 0.5, 0.3] }, [5.4, 0.5, 5.], UPRIGHT, true),
+        ("wood", Shape::Box { half: [0.5, 0.01, 0.3] }, [5., 1.01, 5.], UPRIGHT, false),
+    ]);
+    let mut out = Vec::new();
+    for _ in 0..60 { w.bodies.step(&w.ground, &mut out); }
+    assert!(w.bodies.lies(b[2].body));
+    let top = w.bodies.pose(b[2]).unwrap().0[1] + 0.01;
+    let id = w.add(crate::things::Spec {
+        stuff: w.table.id("stone"), shape: Shape::Box { half: [0.1; 3] },
+        pos: [5., top + 0.104, 5.], rot: UPRIGHT, held: false,
+        vessel: 0., water: 0., assembly: 0, cast: Default::default(),
+    });
+    let stone = w.thing(id).unwrap().body.unwrap();
+    w.bodies.crumble(stone);
+    for _ in 0..60 {
+        w.bodies.step(&w.ground, &mut out);
+        assert!(w.bodies.lies(b[2].body));
+    }
+    let bottom = w.bodies.pose(stone).unwrap().0[1] - 0.1;
+    assert!((bottom - top).abs() < 0.005);
 }
 
 /// What sets a piece back at the edge of the world does not set it out of the world: under a leaning stone, or

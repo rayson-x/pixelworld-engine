@@ -689,7 +689,7 @@ impl Thing {
 }
 
 /// Steps the number of what is gone rests: a push of a blast, or a crack, may wait for some to be felt.
-const RESTS: u64 = 120;
+pub(crate) const RESTS: u64 = 120;
 
 /// Visit slots in the same order as a full scan, even after removal and reuse.
 /// The sets for thing numbers and rigid body handles are separate.
