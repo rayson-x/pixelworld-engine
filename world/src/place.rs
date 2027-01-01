@@ -45,6 +45,8 @@ const RUSH: f32 = 40.;
 const PAYS: f32 = 0.5;
 const SPOT: f32 = 1200.;
 const MILD: f32 = 20.;
+/// How wet a plant still is when it has withered.
+const DRY: f32 = 0.1;
 /// °C: nothing given to a place from outside makes it colder than liquid air.
 const COLDEST: f32 = -190.;
 /// What melts has all its strength below such a part of its melting point, both over absolute zero, and next to none from such a
@@ -126,6 +128,8 @@ pub struct Left {
     pub became: bool,
     /// Degrees that water boiling off it took from its outside.
     pub chill: f32,
+    /// Kilograms of sap that went back to its roots as it withered.
+    pub sap: f32,
 }
 
 impl Left {
@@ -306,6 +310,16 @@ impl Place {
     pub(crate) fn borne(&self, t: &Table) -> f32 {
         let s = t.get(self.stuff);
         if s.lift == 0. { 0. } else { self.mass * (9.81 - s.falls(self.wet(t))) }
+    }
+
+    /// Kilograms of a plant that are withered and stand among the rest of it.
+    pub(crate) fn dead(&self, t: &Table) -> f32 {
+        if self.ash > 0. && self.ash_of == t.get(self.stuff).withers { self.ash } else { 0. }
+    }
+
+    /// How much of a plant is withered, 0..1.
+    pub fn withered(&self, t: &Table) -> f32 {
+        if t.get(self.stuff).withered { 1. } else { self.dead(t) / (self.mass + self.ash).max(1e-6) }
     }
 
     /// Kilojoules to warm it one degree.
@@ -656,6 +670,10 @@ pub fn turn(t: &Table, p: &mut Place, has_air: bool, dt: f32) -> Left {
         p.ash = 0.0;
         p.ash_of = NONE;
         left.became = true;
+        if t.get(p.stuff).withered {
+            left.sap = (p.water - DRY * p.water_room(t)).max(0.);
+            p.water -= left.sap;
+        }
     }
     left.lit = !was_burning && p.burn > 0.0;
     left.out = was_burning && p.burn <= 0.0;
@@ -734,6 +752,8 @@ fn run_lines(
                     }
                 } else if back.is_none() {
                     p.leaves(line.into, stay, left);
+                    // It stands as it did, as whole as it was.
+                    if product.withered { p.full = (p.full - kg).max(0.); }
                 } else {
                     // What its char turns into has nowhere to stay: it falls off.
                     left.falls(line.into, stay);

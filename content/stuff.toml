@@ -43,6 +43,7 @@
 #   smoke  冒多少烟 0..1
 #   wet    不写 over、under，写它：一沾水就变，变一千克吃掉多少千克水；放的热最多把自己烧到 flame 度，变成的粉落在原地
 #
+# 长着的变成另一种长着的，就是枯了：还立在那儿，不再青，汁水回到土里；土湿了、暖和了，新的从它中间长出来，一点点换掉它。
 # 固体写一条 over 变成液体的线，它就会化、会流；那种液体写一条 under 变回来的线，它就会凝：流到哪儿凝在哪儿，凝成一整块。
 # 化开的比水重就沉到水底，比水轻就漂着；比水的沸点烫得多的，碰上水就炸开一团汽。都不用另写。
 
@@ -176,6 +177,12 @@ heat = 15000
 flame = 760
 air = true
 smoke = 0.6
+# 冻透才枯：下雪的天（零下六度）冻不着它
+[[grass.line]]
+under = -10
+into = "dead_grass"
+keep = 1.0
+rate = 0.3
 
 [leaf]
 rigidity = 1
@@ -201,6 +208,11 @@ heat = 15000
 flame = 780
 air = true
 smoke = 0.8
+[[leaf.line]]
+under = -10
+into = "dead_leaf"
+keep = 1.0
+rate = 1.2
 
 [thatch]
 rigidity = 3
@@ -820,3 +832,56 @@ into = "lava"
 keep = 1.0
 rate = 20
 heat = -400
+
+# ── 冻死、枯了的 ─────────────────────────────────────────
+
+# 枯草：干黄，还立着，吸不了多少水，一点就着；翻起来、埋了就是干草
+[dead_grass]
+rigidity = 1
+phase = "plant"
+torn = "thatch"
+density = 180
+heat = 1.7
+conduct = 0.4
+soak = 0.5
+seep = 0.6
+spark = 0.01
+load = 0.5
+roots = 4
+color = [0.70, 0.58, 0.32]
+draw = "thatch"
+[[dead_grass.line]]
+over = 230
+into = "ash"
+keep = 0.06
+rate = 0.3
+heat = 15000
+flame = 800
+air = true
+smoke = 0.8
+
+# 枯叶：焦褐，一点就着
+[dead_leaf]
+rigidity = 0.5
+phase = "plant"
+density = 30
+heat = 1.7
+conduct = 0.4
+soak = 0.3
+seep = 0.8
+spark = 0.01
+strong = 2
+tough = 0
+load = 0.4
+hangs = 100
+color = [0.36, 0.22, 0.09]
+draw = "leaf"
+[[dead_leaf.line]]
+over = 210
+into = "ash"
+keep = 0.05
+rate = 0.4
+heat = 15000
+flame = 800
+air = true
+smoke = 0.8

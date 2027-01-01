@@ -274,7 +274,7 @@ impl Ground {
         let p = &self.cover[i];
         let s = t.get(p.stuff);
         if s.phase == Phase::Plant && s.load > 0.0 {
-            (p.mass / (s.load * self.area())).min(1.0)
+            ((p.mass + p.dead(t)) / (s.load * self.area())).min(1.0)
         } else {
             0.0
         }
@@ -449,7 +449,7 @@ impl Ground {
         let c = &self.cover[i];
         let own = if t.get(c.stuff).phase == Phase::Plant { 0.0 } else { c.mass };
         let (mut most, mut kg, mut burnt) = ((NONE, 0.), 0., 0.);
-        let all = [(c.stuff, own), (c.ash_of, c.ash)].into_iter().chain(self.dust(t, i).map(|p| (p.stuff, p.mass + p.ash)));
+        let all = [(c.stuff, own), (c.ash_of, c.ash - c.dead(t))].into_iter().chain(self.dust(t, i).map(|p| (p.stuff, p.mass + p.ash)));
         for (stuff, much) in all.filter(|a| a.1 > 0.) {
             if much > most.1 { most = (stuff, much); }
             kg += much;
@@ -611,7 +611,7 @@ impl Ground {
                 air.take(i, &left);
                 if left.vapor > 0. { self.melts.steams.push((i, left.vapor)); }
                 glow += cover.burn;
-                let carries = ((cover.mass / (area * CARRIES) - 0.3) / 0.7).min(1.);
+                let carries = (((cover.mass + cover.dead(t)) / (area * CARRIES) - 0.3) / 0.7).min(1.);
                 if carries > 0. { flames.extend(Flame::over(cover, at, left.flame).map(|mut f| { f.burn *= carries; f })); }
                 if left.lit {
                     events.push(Event { what: What::Ignite, at, size: cover.mass, stuff: was });
@@ -624,6 +624,7 @@ impl Ground {
                     let temp = self.cover[i].temp;
                     self.pour(t, i, left.liquid_of, left.liquid, temp);
                 }
+                if left.sap > 0. { self.sap(t, i, left.sap, self.cover[i].temp); }
                 if gone > 0. && crate::terrain::grain(t, was) { self.rise(i, -gone / (area * t.get(was).density)); }
                 for fell in left.fallen(area, self.cover[i].temp) {
                     self.heap(t, i, &fell);
@@ -678,6 +679,20 @@ impl Ground {
             }
         }
         (fell, most)
+    }
+
+    /// What withered over a column gave its sap back: the soil takes what it has room for.
+    pub(crate) fn sap(&mut self, t: &Table, i: usize, kg: f32, temp: f32) {
+        let soil = &mut self.soil[i];
+        let takes = kg.min((soil.water_room(t) - soil.water).max(0.));
+        soil.add_water(t, takes, temp);
+        self.pour(t, i, t.water, kg - takes, temp);
+    }
+
+    /// The part of what grows on a column that is alive.
+    fn alive(&self, t: &Table, i: usize) -> f32 {
+        let c = &self.cover[i];
+        if t.get(c.stuff).withered { 0. } else { c.mass / (c.mass + c.dead(t)).max(1e-6) }
     }
 
     fn pool_events(&mut self, t: &Table, i: usize, was: StuffId, left: &Left, at: [f32; 3], events: &mut Vec<Event>) {
@@ -771,7 +786,8 @@ impl Ground {
     }
 
     /// What soil grows comes up where the soil is damp and warm, and takes its water from the soil. What
-    /// stands on it is as green as the soil has lately been damp.
+    /// stands on it is as green as the soil has lately been damp, and what of it withered is not green at all. The new comes
+    /// up among that, and takes its place.
     pub(crate) fn grow(&mut self, cells: impl Iterator<Item = usize>, t: &Table, sun: f32, dt: f32) {
         let area = self.area();
         for i in cells {
@@ -781,7 +797,7 @@ impl Ground {
                 0.0
             } else {
                 let (now, want) = (self.green[i], lush(damp));
-                now + (want - now) * (dt / if want > now { DRINK } else { WILT }).min(1.0)
+                (now + (want - now) * (dt / if want > now { DRINK } else { WILT }).min(1.0)).min(self.alive(t, i))
             };
             let plant = t.get(self.soil[i].stuff).grows;
             if plant == NONE || self.depth(t, i) > DROWN || self.ice(i) > 0. {
@@ -808,8 +824,11 @@ impl Ground {
                     self.cover[i].water = sap;
                     self.soil[i].water -= sap;
                     self.heap(t, i, &dust);
+                    self.green[i] = self.green[i].min(self.alive(t, i));
                 }
             } else if c.stuff == plant {
+                // As it withered it grew no less than it can.
+                c.full = c.full.max(t.get(plant).load * area);
                 // What fire left of it before washes away under it as it does where nothing grows.
                 if c.ash > 0. && washes(c.ash_of) {
                     let kg = wash.min(c.ash);
@@ -821,7 +840,9 @@ impl Ground {
                     let feeds = t.get(soil.ash_of).feeds;
                     let fast = if soil.ash * feeds > 0. { FED } else { 1. };
                     let kg = (fast * GROW * c.full * damp.min(1.0) * dt).min(c.full - c.mass);
+                    let dead = c.dead(t);
                     c.mass += kg;
+                    if dead > 0. { c.ash = (dead - kg).max(0.); }
                     // What feeds it is used up by that.
                     if fast > 1. {
                         soil.ash -= (kg / feeds).min(soil.ash);

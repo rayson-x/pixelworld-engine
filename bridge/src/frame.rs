@@ -394,6 +394,8 @@ fn read_values(sim: &World, kinds: &[Kind], th: &Thing, texels: &mut [f32; ROW *
     let left = p.left();
     let fierce = if kinds[p.stuff as usize] == Kind::Char { 0. } else { p.burn };
     let mut changed = false;
+    // No vessel has leaves: where the others have their brim these have how much of them is withered.
+    if kinds[p.stuff as usize] == Kind::Leaf { changed |= super::differs(&mut texels[31], p.withered(&sim.table), 0.02); }
     for (k, now, by) in [
         (0, p.wet(&sim.table).min(1.), 0.02), (1, p.temp, 2.), (2, p.burn, 0.02), (3, if p.ash > 0. { 1. - left } else { 0. }, 0.01),
         (4, left, 0.01), (5, p.charge.min(1.), 0.02), (15, fierce, 0.02),
