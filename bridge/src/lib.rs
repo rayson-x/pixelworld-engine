@@ -1422,7 +1422,11 @@ impl World {
         d.set("mass", th.mass());
         d.set("temp", p.temp);
         d.set("wet", p.wet(&sim.table).min(1.0));
-        d.set("burning", p.burn);
+        d.set("burning", th.blazes());
+        if let Some(c) = &th.coat {
+            d.set("coat", &self.names.get(c.stuff as usize).cloned().unwrap_or_default());
+            d.set("coat_kg", c.mass);
+        }
         d.set("left", p.left());
         d.set("sound", th.sound());
         d.set("charge", p.charge.min(1.0));
@@ -1658,6 +1662,21 @@ impl World {
         d
     }
 
+    // ── 本地的云 ──
+
+    /// The clouds that hang over a place of their own, apart from the weather of the whole sky: twelve numbers for each.
+    /// Its number; the middle of it, x y z; metres to its rim; how dark it is, 0..1; how hard it rains, 1: as the sky does in
+    /// a downpour; how near it is to letting its charge down, 0..1; the megawatts that go up into it; its kilograms of water;
+    /// its charge; kilograms of smoke.
+    #[func]
+    fn clouds(&mut self) -> PackedFloat32Array {
+        let all = &self.sim().clouds.list;
+        let out: Vec<f32> = all.iter().flat_map(|c| {
+            [c.id as f32, c.at[0], c.at[1], c.at[2], c.radius(), c.dark(), c.rain, (c.charge / c.bears()).min(1.), c.churn, c.water, c.charge, c.soot]
+        }).collect();
+        out.as_slice().into()
+    }
+
     /// The stuff table: one dictionary per row with id, name, phase, color, density (kg/m³).
     #[func]
     fn stuffs(&mut self) -> Array<VarDictionary> {
@@ -1704,6 +1723,8 @@ impl World {
         d.set("charge", g.charge(i));
         d.set("soil_wet", g.soil[i].wet(t));
         d.set("soil_temp", g.soil[i].temp);
+        d.set("mud", g.mud(t, i));
+        d.set("frozen", g.frozen(t, i));
         d.set("cover", &StringName::from(t.get(g.cover[i].stuff).name.as_str()));
         d.set("cover_thick", g.thick(t, i));
         let (lying, lying_kg, _) = g.litter(t, i);
@@ -1716,6 +1737,7 @@ impl World {
         d.set("pool_depth", g.depth(t, i));
         d.set("ice_depth", g.ice(i));
         d.set("pool_temp", g.pool[i].temp);
+        d.set("blaze", g.blazes(i));
         let (x, z) = g.flow(t, i);
         d.set("flow", Vector3::new(x, 0., z));
         d.set("air_temp", sim.air.temp[i]);

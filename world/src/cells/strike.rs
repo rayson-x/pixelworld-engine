@@ -297,8 +297,8 @@ impl World {
         let groups = grid.groups();
         let turf = self.things.get_mut(id).unwrap().turf.take();
         let th = self.thing(id).unwrap();
-        let (p, whole, free, vel, stiffness, hot, magnet, sod, piece) =
-            (th.place, th.whole.clone(), th.free, th.vel, th.stiffness, th.hot, th.magnet, th.sod.clone(), th.piece);
+        let (p, whole, free, vel, stiffness, hot, magnet, sod, piece, coat) =
+            (th.place, th.whole.clone(), th.free, th.vel, th.stiffness, th.hot, th.magnet, th.sod.clone(), th.piece, th.coat.clone());
         let spec = Spec {
             cast: Default::default(),
             stuff: p.stuff,
@@ -409,6 +409,7 @@ impl World {
             th.cells = Some(Box::new(g));
             th.sod = sod.clone();
             th.place = material;
+            th.coat_from(&coat);
             th.piece = piece;
             th.hot = (V::from(hot) - shift).into();
             th.stiffness = stiffness;

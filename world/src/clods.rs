@@ -46,10 +46,10 @@ pub fn cloddy(s: &Stuff) -> bool {
     own(s, 0.) >= SHAPELY * s.density * G
 }
 
-/// How wide the clods are that a stuff comes up in: so wet, with roots through it that hold so many pascals, pulled so
-/// hard. None: it holds no shape.
-pub(crate) fn across(s: &Stuff, wet: f32, roots: f32, pull: f32) -> Option<f32> {
-    let stands = |more: f32| (own(s, wet) + more) / (s.density * G);
+/// How wide the clods are that a stuff comes up in that holds to itself with so many pascals, with roots through it that
+/// hold so many more, pulled so hard. None: it holds no shape.
+pub(crate) fn across(s: &Stuff, holds: f32, roots: f32, pull: f32) -> Option<f32> {
+    let stands = |more: f32| (holds + more) / (s.density * G);
     (stands(0.) >= SHAPELY).then(|| (WIDE * stands(roots).sqrt() * crate::math::cbrt(G / pull.max(0.1))).max(NARROW))
 }
 

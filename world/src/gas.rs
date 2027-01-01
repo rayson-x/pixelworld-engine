@@ -717,9 +717,13 @@ impl World {
             }
             let light = |j: usize| t.get(kinds[j]).density < AIR;
             if c.sky {
+                // What goes up from there, over the air along the ground.
+                let mid = middle(c.at);
+                self.air.plumes.add([mid.x, mid.z], c.has[KINDS] * COOLS * dt, 0., 0.);
                 for j in (0..kinds.len()).filter(|&j| light(j)) {
                     let gone = c.has[j] * (THINS * dt);
                     c.has[j] -= gone;
+                    if Some(j) != steam { self.air.plumes.soot(gone); }
                     let mut load = [0.; KINDS + 1];
                     load[j] = gone;
                     if Some(j) == steam { lost.push((middle(c.at).into(), load)); }

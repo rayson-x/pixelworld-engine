@@ -188,8 +188,9 @@ impl World {
     pub(crate) fn things_meet(&mut self) {
         let _work = crate::trace::work(crate::trace::Things, "things_meet", 0);
         let mut down = self.swept().into_iter().peekable();
-        let World { table, ground, air, sky, things, events, flames, holds, spray, pace, gas, shades, .. } = self;
+        let World { table, ground, air, sky, clouds, things, events, flames, holds, spray, pace, gas, shades, .. } = self;
         let t = &*table;
+        let rains = clouds.rains();
         // The ticks each was looked at for. 0: not in this one.
         let mut looked = std::mem::take(&mut self.looked);
         looked.clear();
@@ -224,7 +225,8 @@ impl World {
             let roofed = World::roofed(ground, shades, &th, i);
             let gust = if moving || roofed && th.free { None } else { th.gust(air, i, if air.drawn(at) { f32::INFINITY } else { wind2 }, t) };
             let blown = gust.is_some() || th.wind.is_some();
-            let stirs = moving || blown || th.spent
+            let (shower, seen, airs) = if rains { clouds.falls_on(&th) } else { (0., th.sky, 1.) };
+            let stirs = moving || blown || th.spent || shower > 0.
                 || runs_there[at] && (th.sunk > 0. || !ground.pool[i].is_empty())
                 || th.vessel > 0. && th.sky > 0. && sky.wets() > 0.;
             let (schedule, place) = th.schedule();
@@ -263,18 +265,20 @@ impl World {
 
             // The sky: sun and rain land on what it sees of the thing.
             let mut steam = 0.0;
-            if th.sky > 0.0 {
+            if seen > 0.0 {
                 th.place.add_heat(t, sun * th.sky);
-                steam = th.place.drops(t, rain * th.sky, weather.temp, th.sky);
+                let (rain, out) = (rain * th.sky, RAIN * shower * dt * seen);
+                steam = th.place.drops(t, rain + out, if shower > 0. { sky.rain_temp().max(1.) } else { weather.temp }, seen);
                 air.steam(i, steam);
-                fell += rain * th.sky;
-                th.shed(t, rain * th.sky - steam, th.sky * dt);
-                th.sway.pelt = th.sway.pelt.max(sky.wets() * (th.sky / th.foot().max(1e-3)).min(1.));
+                fell += rain;
+                clouds.owed += out;
+                th.shed(t, rain + out - steam, seen * dt);
+                th.sway.pelt = th.sway.pelt.max((sky.wets() + shower).min(1.) * (th.sky / th.foot().max(1e-3)).min(1.));
             }
             // The air around it.
             let foot = th.foot();
             air.meet(t, &mut th.place, i, 1.0 - sunk, dt);
-            let fresh = gas.meet(t, th, dt);
+            let fresh = gas.meet(t, th, dt) * airs;
             // Even a small transfer splits a shared weather sample. It need not
             // wake a whole square every tick merely because a house stands there.
             pace.grouped[at] = false;
@@ -291,6 +295,8 @@ impl World {
                     let kg = kg.clamp(0., pool.mass * 0.5);
                     pool.mass -= kg;
                     th.place.add_water(t, kg, pool.temp);
+                } else if crate::coats::clings(t, pool.stuff) {
+                    pool.mass -= th.coats(t, pool.stuff, 0.5 * pool.mass, pool.temp);
                 }
                 if stirred(&was, pool) {
                     ground.pool.mark(i);
@@ -318,7 +324,8 @@ impl World {
             // Rules 3 and 4: its own lines.
             let was = th.place.stuff;
             outside -= th.place.temp;
-            let left = turn(t, &mut th.place, sunk < 0.9, dt * fresh);
+            let left = turn(t, &mut th.place, sunk < 0.9 && th.covered < crate::melts::COVERED, dt * fresh);
+            th.covered *= crate::math::exp(-dt / crate::melts::SLIDES);
             // Cold that comes on its hot outside at once, water most of all, draws that together while the rest stays as
             // wide as it was: what cannot bend cracks. How many degrees it stands is the one thing its row says.
             th.chill += (outside.max(0.) + left.chill) * (AT_ONCE / dt).min(1.);
@@ -376,6 +383,19 @@ impl World {
                     flames.extend(Flame::over(&part, *at, left.flame));
                 }
             }
+            if let Some(of) = th.coat.as_ref().map(|c| c.stuff) {
+                let airy = sunk < 0.9 && th.covered < crate::melts::COVERED;
+                if let Some(left) = th.coat_turns(t, airy, dt * fresh) {
+                    if roofed { gas.take(t, th.pos, &left, fresh); } else { air.take(i, &left); }
+                    if left.lit { events.push(Event { what: What::Ignite, at: th.pos, size: th.place.mass, stuff: of }); }
+                }
+                if let Some(mut part) = th.coat.as_deref().copied().filter(|c| c.burn > 0.) {
+                    let (spots, n) = th.spots(0.8);
+                    part.area /= n as f32;
+                    let hot = t.get(of).lines.iter().map(|l| l.flame).fold(0., f32::max);
+                    for at in &spots[..n] { flames.extend(Flame::over(&part, *at, hot)); }
+                }
+            }
             if left.became {
                 if th.place.is_empty() {
                     ended.push(th.id);
@@ -415,7 +435,7 @@ impl World {
                     // Down on the ground it is gone at once. Higher up it gathers till a drop falls.
                     let (floor, deep) = ground.stand(t, j, low[1]);
                     let near = low[1] <= floor + deep + LIES;
-                    if near || th.film > DRIP.max(7. * RAIN * sky.rain * TICK * th.sky) {
+                    if near || th.film > DRIP.max(7. * RAIN * (sky.rain + shower) * TICK * th.sky) {
                         th.place.water -= th.film;
                         if near {
                             ground.pour_in(t, j, low[1], th.film, th.place.temp);
@@ -674,6 +694,7 @@ impl World {
                 th.hot = th.to_local([at[j][0] / most, at[j][1] / most, at[j][2] / most]);
             }
             bathe(t, &mut th.place, temp, most.min(BATHED), all, dt);
+            if let Some(c) = &mut th.coat { bathe(t, c, temp, most.min(BATHED), all, dt); }
         }
         for id in long { self.in_lengths(id); }
     }
@@ -705,8 +726,9 @@ impl World {
                     continue;
                 }
                 if let Some(i) = self.ground.at(cx, cz) {
-                    let depth = if q == Quantity::Charge { self.ground.depth(&self.table, i) } else { 0.0 };
-                    if falls || (self.ground.height[i] - at[1]).abs() <= r + 0.75 + depth {
+                    // What is liquid there reaches from its bed to its top.
+                    let over = at[1] - self.ground.height[i];
+                    if falls || (over - over.clamp(0., self.ground.depth(&self.table, i))).abs() <= r + 0.75 {
                         count += 1;
                         if let Some(run) = cells.last_mut().filter(|run| run.end == i) {
                             run.end += 1;
@@ -764,7 +786,10 @@ impl World {
         for (id, size) in hit {
             let Some(th) = self.things.get_mut(id) else { continue };
             match q {
-                Quantity::Heat => th.place.heat_patch(t, per * size, 4. * size),
+                Quantity::Heat => {
+                    th.place.heat_patch(t, per * size, 4. * size);
+                    if let Some(c) = &mut th.coat { c.heat_patch(t, per * size, 4. * size); }
+                }
                 Quantity::Water => {
                     if let Some(i) = self.ground.at(th.pos[0], th.pos[2]) {
                         self.air.steam(i, th.place.drops(t, per * size, temp, size));

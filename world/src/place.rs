@@ -37,6 +37,8 @@ const FLAME: f32 = 0.12;
 /// something is, the faster its face passes heat inward: stone gets hot four times as deep, and so four times as slowly.
 const SCORCH: f32 = 0.0012;
 const LIGHT: f32 = 600.;
+/// The part of that of a liquid that burns: no more of it than what goes off as vapour.
+const VAPOUR: f32 = 0.15;
 /// Seconds in which the scorched outside shares what it has with the rest of the skin, and the part of what rises off a
 /// fire that goes into that instead.
 const EVENS: f32 = 60.;
@@ -344,7 +346,8 @@ impl Place {
 
     /// How much of its skin gets hot in the few seconds that a flame is on it, 0..1.
     fn scorches(&self, t: &Table) -> f32 {
-        (SCORCH / SKIN * (t.get(self.stuff).density / LIGHT).max(1.)).min(1.)
+        let s = t.get(self.stuff);
+        (SCORCH / SKIN * (s.density / LIGHT).max(1.) * if s.phase == Phase::Liquid { VAPOUR } else { 1. }).min(1.)
     }
 
     /// Kilograms of water it can hold.
@@ -447,6 +450,27 @@ impl Place {
         }
         self.add_water(t, kg - vapor, temp);
         vapor
+    }
+
+    /// Something loose and cooler comes on so many square metres of it: that takes of the heat of its skin there, and melts by
+    /// it as far as it goes. How warm the rest of it is then, the kilograms that melted, what they are, and how warm.
+    pub(crate) fn strewn(&mut self, t: &Table, of: StuffId, kg: f32, temp: f32, area: f32) -> (f32, f32, StuffId, f32) {
+        let s = t.get(of);
+        let (skin, body) = self.caps(t);
+        let cap = (skin * self.scorches(t) + body).max(1e-4);
+        let hit = (area / self.area.max(1e-4)).clamp(0., 1.);
+        let (own, mut warm, mut less, mut runs) = (s.heat * kg, temp, 0., (0., NONE, temp));
+        if let Some(line) = s.lines.iter().find(|l| l.over && l.heat < 0. && l.at < self.temp && t.get(l.into).phase == Phase::Liquid) {
+            let cost = -line.heat + s.heat * (line.at - temp).max(0.);
+            runs = (((self.temp - line.at) * cap * hit / cost).min(kg), line.into, line.at);
+            less = runs.0 * cost / cap;
+        } else if own > 0. {
+            warm = (self.temp * cap * hit + temp * own) / (cap * hit + own);
+            less = hit * (self.temp - warm);
+        }
+        self.temp -= less;
+        self.owed = (self.owed - less * (skin + body - cap)).max(0.);
+        (warm, runs.0, runs.1, runs.2)
     }
 
     /// Add kilojoules of heat.

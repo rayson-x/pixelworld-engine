@@ -5,7 +5,7 @@
 //! lines say.
 
 use crate::ground::{surface_turn, Ground, DROWN, FILM};
-use crate::place::{burns, shone, Flame, Left, Place};
+use crate::place::{burns, lights, shone, Flame, Left, Place};
 use crate::shine::GLOWS;
 use crate::spray::{number, Spray};
 use crate::stuff::{Phase, StuffId, Table, NONE};
@@ -72,9 +72,11 @@ pub(crate) const TOUCHES: f32 = 0.2;
 const OUTSIDE: f32 = 0.15;
 /// The part of the heat that passes down out of a liquid which swims on another: only its underside is cold.
 pub(crate) const APART: f32 = 0.05;
-/// Of the degrees between a burning film and the film beside it, the part that it takes on in a tick: fire runs over what
-/// floats.
-const CATCHES: f32 = 0.15;
+/// Of the degrees between the flame over a liquid and the same liquid beside it, the part that that takes on in a tick: fire
+/// runs over it at a brisk walk.
+const CATCHES: f32 = 0.02;
+/// Degrees over where it catches that it has then.
+const FLARES: f32 = 40.;
 
 /// Two that came together in a column: what came, how much of it and how warm, and what it came to.
 struct Met {
@@ -118,8 +120,11 @@ pub(crate) struct Melts {
     pub calm: bool,
     /// Columns looked at in this tick with something hot in them, and what boiled off others, kilograms.
     pub hot: Vec<usize>,
-    /// Columns that light what is round them (`glowing`).
+    /// Columns that light what is round them (`glowing`), and those whose pool burns.
     bright: BTreeSet<usize>,
+    pub alight: BTreeSet<usize>,
+    /// How far something strewn over a liquid that burns keeps the air from it on a column just now (`covers`).
+    covered: BTreeMap<usize, f32>,
     pub steams: Vec<(usize, f32)>,
     /// Columns where something has set that is no ice.
     set: BTreeSet<usize>,
@@ -134,6 +139,8 @@ pub(crate) struct Melts {
 
 impl Melts {
     pub(crate) fn set_on(&self) -> impl Iterator<Item = usize> + '_ { self.set.iter().copied() }
+    /// No air comes to the liquid there.
+    pub(crate) fn airless(&self, i: usize) -> bool { !self.covered.is_empty() && self.covered.get(&i).is_some_and(|c| *c > COVERED) }
 }
 
 /// What a stuff melts to and where, if that is no ice.
@@ -215,6 +222,46 @@ pub(crate) fn sears(t: &Table, p: &mut Spray, th: &mut Thing, dt: f32) {
 /// fresh there.
 const HEATS: f32 = 20.;
 
+/// And the other way round: what is strewn on something hot takes of its heat, melts there as far as that goes, and lies for a
+/// moment between it and the air. The kilograms of steam that gives.
+pub(crate) fn douses(t: &Table, p: &mut Spray, th: &mut Thing) -> f32 {
+    let s = t.get(p.stuff);
+    if th.place.temp < p.temp + TEPID || s.phase == Phase::Gas || catches(t, p, th.place.temp) { return 0.; }
+    let over = (p.kg / (s.density * COAT)).min(th.place.area);
+    let (warm, kg, runs, at) = th.place.strewn(t, p.stuff, p.kg, p.temp, over);
+    th.covered = (th.covered + over / th.place.area.max(1e-4)).min(1.);
+    p.temp = warm;
+    p.kg -= kg;
+    if runs == t.water { th.place.drops(t, kg, at, over) } else { 0. }
+}
+/// What burns itself puts nothing out: it catches where it comes on something so hot.
+fn catches(t: &Table, p: &mut Spray, temp: f32) -> bool {
+    let Some(at) = t.get(p.stuff).lines.iter().find(|l| l.over && l.heat > 0.).map(|l| l.at) else { return false };
+    if temp > at + FLARES { p.temp = p.temp.max(at + FLARES); }
+    true
+}
+/// The same where it comes down on the ground, and on a liquid there. The kilograms that melted, what they are, and how warm.
+pub(crate) fn strews(t: &Table, p: &mut Spray, g: &mut Ground, i: usize) -> Option<(f32, StuffId, f32)> {
+    if g.drift.lies(i) { return None; }
+    let over = (p.kg / (t.get(p.stuff).density * COAT)).min(g.area());
+    let top = if g.top_film(t, i).is_some() { g.top_film(t, i)? } else { g.outside_of(t, i) };
+    if top.temp < p.temp + TEPID || catches(t, p, top.temp) { return None; }
+    let (warm, kg, runs, at) = top.strewn(t, p.stuff, p.kg, p.temp, over);
+    p.temp = warm;
+    p.kg -= kg;
+    // A grain is counted where it comes to lie (`deposit`).
+    if !crate::terrain::grain(t, p.stuff) { g.covers(t, i, p.stuff, p.kg / (t.get(p.stuff).density * g.area())); }
+    (kg > 0.).then_some((kg, runs, at))
+}
+/// Metres of it that keep the air off, and the seconds until it has slid off again.
+const COAT: f32 = 0.004;
+pub(crate) const SLIDES: f32 = 1.5;
+/// So much of it covered: nothing burns there.
+pub(crate) const COVERED: f32 = 0.5;
+/// Seconds until it has sunk into a liquid it lies on, and the most of it that counts.
+const SINKS: f32 = 20.;
+const THICK: f32 = 2.;
+
 impl Ground {
     /// Liquid comes to a column. What else there is has met it.
     pub(crate) fn comes(&mut self, t: &Table, i: usize, stuff: StuffId, kg: f32, temp: f32) {
@@ -242,7 +289,7 @@ impl Ground {
     }
 
     /// How hard whatever lies there as a liquid burns, or the ground itself, 0..1.
-    pub(crate) fn blazes(&self, i: usize) -> f32 {
+    pub fn blazes(&self, i: usize) -> f32 {
         let film = if self.melts.films.is_empty() { 0. } else { self.melts.films.get(&i).map_or(0., |f| f.burn) };
         self.pool[i].burn.max(film).max(self.soil[i].burn)
     }
@@ -260,6 +307,39 @@ impl Ground {
         if !liquid(t, under) { return None; }
         let on = self.aside.range_mut((i, 0)..=(i, StuffId::MAX)).map(|a| a.1).filter(|p| liquid(t, p.stuff) && t.get(p.stuff).density < t.get(under).density);
         on.min_by(|a, b| t.get(a.stuff).density.total_cmp(&t.get(b.stuff).density))
+    }
+
+    /// So many metres of something loose come over a liquid that burns. Till that has sunk in no air comes to it.
+    pub(crate) fn covers(&mut self, t: &Table, i: usize, stuff: StuffId, deep: f32) {
+        if burns(t, stuff) || !(burns(t, self.pool[i].stuff) || self.top_film(t, i).is_some_and(|p| burns(t, p.stuff))) { return; }
+        let c = self.melts.covered.entry(i).or_insert(0.);
+        *c = (*c + deep / COAT).min(THICK);
+    }
+
+    /// A liquid that burns lights the rest of it beside it, whether that swims or lies there.
+    fn fire_runs(&mut self, t: &Table) {
+        let Melts { alight, films, covered, .. } = &mut self.melts;
+        covered.retain(|_, c| { *c *= 1. - crate::TICK / SINKS; *c > 0.1 });
+        alight.retain(|&i| self.pool[i].burn > 0.);
+        let from: Vec<_> = alight.iter().map(|&i| (i, self.pool[i].stuff)).chain(films.iter().filter(|f| f.1.burn > 0.).map(|(&i, f)| (i, f.stuff))).collect();
+        for (i, stuff) in from {
+            let Some((_, flame)) = lights(t, stuff, 0.) else { continue };
+            for j in self.beside(i).into_iter().flatten() {
+                if self.melts.airless(j) { continue; }
+                let q = match self.aside.get_mut(&(j, stuff)) {
+                    Some(q) => q,
+                    None if self.pool[j].stuff == stuff => &mut self.pool[j],
+                    None => continue,
+                };
+                if q.burn <= 0. { q.temp += CATCHES * (flame - q.temp).max(0.); }
+            }
+        }
+    }
+
+    /// What burns is ablaze at once where something that hot gets into it.
+    fn flares(&mut self, t: &Table, i: usize, stuff: StuffId, temp: f32) {
+        let Some(at) = t.get(stuff).lines.iter().find(|l| l.over && l.heat > 0.).map(|l| l.at + FLARES).filter(|at| temp > at + SEARS) else { return };
+        if let Some(p) = self.aside.get_mut(&(i, stuff)) { p.temp = p.temp.max(at); } else if self.pool[i].stuff == stuff { self.pool[i].temp = self.pool[i].temp.max(at); }
     }
 
     /// So much of it is gone from there.
@@ -400,6 +480,7 @@ impl World {
             melts.bright.retain(|&i| pool[i].temp > BRIGHT);
         }
         self.swims();
+        self.ground.fire_runs(&self.table);
     }
 
     /// Hot and cold that came together: as much of the cold as the heat is enough for goes off at once.
@@ -416,6 +497,7 @@ impl World {
             } else {
                 (m.on, within(t, m.on, m.on_temp), g.there(m.i, m.on).min(MORE * m.kg), m.came, m.temp)
             };
+            g.flares(t, m.i, cold, temp);
             let Some((at, cost, gas)) = boils(t, cold, was).filter(|b| temp > b.0 + SEARS) else { continue };
             let all = if sinks { INTO } else { ONTO } * of * t.get(hot).heat * (temp - at);
             let mut kg = (all / cost).min(0.8 * g.there(m.i, cold));
@@ -507,7 +589,11 @@ impl World {
             let top = if g.depth(t, i) + g.ice(i) > FILM { g.pool[i].temp } else { g.soil[i].temp };
             if top > GLOWS {
                 for j in g.beside(i).into_iter().flatten().chain([i]) {
-                    let c = g.cover.quiet(j);
+                    let c = match g.top_film(t, j).is_some() {
+                        true => g.top_film(t, j).unwrap(),
+                        false if burns(t, g.pool[j].stuff) => &mut g.pool[j],
+                        false => g.cover.quiet(j),
+                    };
                     if burns(t, c.stuff) && c.burn <= 0. { shone(t, c, top, TOUCHES * (top - c.temp), 0.4 * area, dt); }
                 }
             }
@@ -784,13 +870,6 @@ impl World {
         for (&i, w) in were.iter().filter(|w| !now.contains_key(w.0)) {
             g.pool.mark(i);
             if w.burn > 0. { air.glow[i] = g.cover[i].burn + g.pool[i].burn; }
-        }
-        // What burns as it swims lights the rest of it.
-        for (&i, f) in now.iter().filter(|f| f.1.burn > 0.) {
-            let Some(temp) = g.aside.get(&(i, f.stuff)).map(|p| p.temp) else { continue };
-            for j in g.beside(i).into_iter().flatten() {
-                if let Some(q) = g.aside.get_mut(&(j, f.stuff)).filter(|q| q.burn <= 0.) { q.temp += CATCHES * (temp - q.temp).max(0.); }
-            }
         }
         g.melts.films = now;
     }

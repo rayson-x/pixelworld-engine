@@ -75,6 +75,7 @@ struct Row {
     #[serde(default)]
     rigidity: f32,
     friction: Option<f32>,
+    greased: Option<f32>,
     span: Option<u8>,
     wears: Option<f32>,
     #[serde(default)]
@@ -129,6 +130,8 @@ pub struct Stuff {
     pub spark: f32,
     pub rigidity: f32,
     pub friction: f32,
+    /// So much of its friction is left when it is wet through; of a liquid, so much of any with a film of it between.
+    pub greased: f32,
     /// How many voxels of half a metre a roof of it reaches out from what bears it.
     pub span: u8,
     /// Metres per second: water that goes faster over it takes some of it along. 0: it does not wear.
@@ -223,6 +226,7 @@ impl Table {
             spark: 0.0,
             rigidity: 0.,
             friction: 0.7,
+            greased: 1.,
             span: 0,
             wears: 0.,
             magnetic: false,
@@ -292,6 +296,7 @@ impl Table {
                 spark: row.spark,
                 rigidity: row.rigidity,
                 friction: row.friction.unwrap_or(0.7).max(0.),
+                greased: row.greased.unwrap_or(1.).clamp(0., 1.),
                 span: row.span.unwrap_or(2).min(14),
                 wears: row.wears.unwrap_or(0.),
                 magnetic: row.magnetic,

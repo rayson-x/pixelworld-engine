@@ -954,7 +954,8 @@ impl World {
     /// A hand takes a ball of ground out, with a floor to walk on. What comes out it holds. Returns the cubic metres.
     pub fn bore(&mut self, at: [f32; 3], radius: f32) -> f32 {
         let (g, t) = (&mut self.ground, &self.table);
-        let (r, mut much) = (radius.clamp(0.4, 6.), 0.);
+        let bite = g.at(at[0], at[2]).map_or(1., |i| crate::math::cbrt(g.yielding(t, i)));
+        let (r, mut much) = ((radius * bite).clamp(0.4, 6.), 0.);
         g.land.lined.extend(g.about([at[0], at[2]], r + 1.).into_iter().filter(|c| g.height[c.0] > at[1] - r).map(|c| c.0));
         for (i, far) in g.about([at[0], at[2]], r) {
             let high = (r * r - far * far).max(0.).sqrt();
@@ -977,7 +978,7 @@ impl World {
         let Some(i) = g.at(at.x, at.z) else { return };
         let under = g.floor_at(t, i, at.y).min(at.y) - 0.1;
         let s = t.get(g.read_voxel(t, [at.x, under, at.z]));
-        let holds = (crate::terrain::own(s, g.soil[i].wet(t)) * PRESS).max(1e4);
+        let holds = (crate::terrain::own(s, g.soil[i].wet(t)).max(g.iced(t, i)) * PRESS).max(1e4);
         let r = crate::math::cbrt(work / holds / (4. / 3. * std::f32::consts::PI)).min(6.);
         if r < 0.5 * VOXEL { return; }
         let mut out = Vec::new();

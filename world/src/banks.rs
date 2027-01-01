@@ -127,8 +127,8 @@ impl World {
                 let v = (x * x + z * z).sqrt();
                 if v < 0.4 { continue; }
                 let Some(top) = g.top(t, i) else { continue };
-                let stands = t.get(top.stuff).wears * if top.loose { EASY } else if g.washed[i] { WASHED } else { 1. };
-                if stands <= 0. || v <= stands { continue; }
+                let stands = t.get(top.stuff).wears * if top.loose && !top.mud() { EASY } else if g.washed[i] { WASHED } else { 1. };
+                if stands <= 0. || v <= stands || g.hard(t, i) { continue; }
                 let worn = g.worn.entry(i).or_insert(0.);
                 *worn += (WEARS * (v / stands - 1.)).min(MOST) * TICK;
                 if *worn < COAT { continue; }
