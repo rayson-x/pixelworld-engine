@@ -22,11 +22,11 @@ const FULL: f32 = 1600.;
 const HEAVY: f32 = 420.;
 const DRY: f32 = 90.;
 /// What it has when it rains as hard as the whole sky does in a downpour, and how much harder it can: it is all over one
-/// place.
-const POURS: f32 = 300.;
+/// place. Once it rains it goes on as hard until it has rained out.
+const POURS: f32 = 220.;
 const HARDEST: f32 = 5.;
 /// How much less a fire gets of the air it wants where it rains so hard on it: there are drops and steam about it instead.
-const DROWNS: f32 = 3.;
+const DROWNS: f32 = 1.5;
 /// What burns under something else gets that rain on so much of it, and loses by it so much of the air it would in the open.
 const THROUGH: [f32; 2] = [0.09, 0.2];
 /// Degrees from which a thing counts for that as one that is on fire, flames or not.
@@ -124,7 +124,7 @@ impl Cloud {
     fn falls(&self, x: f32, z: f32) -> f32 {
         if self.rain <= 0. { return 0. }
         let k = (square(x - self.at[0]) + square(z - self.at[2])).sqrt() / self.radius();
-        self.rain * (1. - smooth(0.6, 0.95, k))
+        self.rain * (1. - smooth(0.8, 1.05, k))
     }
 }
 
@@ -312,7 +312,7 @@ impl World {
             c.water -= lost;
             air.goes_up(f64::from(lost));
             c.charge += (PARTS * c.churn.max(0.).sqrt() * smooth(SOAKS[0], SOAKS[1], c.water) - LEAKS * c.charge) * dt;
-            let hard = if c.water > if c.rain > 0. { DRY } else { HEAVY } { (c.water / POURS).clamp(0.4, HARDEST) } else { 0. };
+            let hard = if c.water > if c.rain > 0. { DRY } else { HEAVY } { (c.water / POURS).clamp(0.4, HARDEST).max(c.rain) } else { 0. };
             c.rain += (hard - c.rain).clamp(-dt / BEGINS, dt / BEGINS);
         }
         self.rains_down(dt);

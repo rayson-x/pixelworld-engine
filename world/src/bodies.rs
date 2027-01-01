@@ -954,6 +954,30 @@ impl Bodies {
         }).collect()
     }
 
+    /// What is loose and borne by something: each part of it, one of what bears it, and the share of all those that is.
+    pub(crate) fn borne_by(&self) -> Vec<(ThingId, ThingId, f32)> {
+        let who = |c: ColliderHandle| self.phys.colliders.get(c).and_then(thing);
+        let mut on: Vec<(RigidBodyHandle, ColliderHandle, f32)> = Vec::new();
+        for r in &self.rubble {
+            let Some((c, ..)) = r.on else { continue };
+            if r.met + 3 > self.steps || self.phys.bodies.get(r.body).is_some_and(|b| b.is_sleeping()) { on.push((r.body, c, 1.)); }
+        }
+        for (h, bed) in self.beds.each() {
+            on.extend(bed.iter().map(|o| (self.phys.bodies.get_unknown_gen(h).unwrap().1, o.0, 1. / bed.len() as f32)));
+        }
+        for (h, b) in dynamic_bodies(&self.phys.bodies, &self.dynamic).filter(|(_, b)| b.is_dynamic()) {
+            let from = on.len();
+            for &c in b.colliders() {
+                let pairs = self.phys.narrow_phase.contact_pairs_with(c).filter(|p| p.has_any_active_contact());
+                on.extend(pairs.map(|p| (h, if p.collider1 == c { p.collider2 } else { p.collider1 }, 1.)));
+            }
+            let many = (on.len() - from) as f32;
+            for o in &mut on[from..] { o.2 /= many; }
+        }
+        on.into_iter().filter_map(|(h, c, share)| Some((self.phys.bodies.get(h)?, who(c)?, share)))
+            .flat_map(|(b, on, share)| b.colliders().iter().filter_map(move |&c| Some((who(c)?, on, share)))).collect()
+    }
+
     /// It had crumbled and lay there when it was put away: it goes on doing so.
     pub(crate) fn lies_as(&mut self, b: Body, on: Option<Body>, (_, local, at): Lying) {
         self.crumble(b);
@@ -977,7 +1001,7 @@ impl Bodies {
     /// stops it where its middle goes, as far ahead as it reaches that way itself (`ahead`). What has not got anywhere
     /// for a while, and is borne, lies there (`land`), and presses on nothing, until something stirs it or what stopped it
     /// last goes. The ground is `keep_out`'s, as for everything loose.
-    // shortcut: what moves faster than `EASE` passes through it, a corner of it may stick in a wall, and it keeps the turn it landed with; upgrade when rubble must be swept along by what moves, or lie flat.
+    // shortcut: what moves faster than `EASE` passes through it, and a corner of it may stick in a wall; upgrade when rubble must be swept along by what moves.
     fn drift(&mut self, out: &mut Vec<Touch>) {
         let steps = self.steps;
         {
@@ -1059,10 +1083,13 @@ impl Bodies {
     /// `from` is where the piece began the step, `pull` the way everything there is pulled.
     fn stop(&mut self, i: usize, other: ColliderHandle, (at, n, deep): (Vector, Vector, f32), from: Vector, pull: Vector, out: &mut Vec<Touch>) {
         let h = self.rubble[i].body;
-        let Some((id, friction)) = part(&self.phys, h).map(|(c, _)| (thing(c), c.friction())) else { return };
+        let Some((c, pose)) = part(&self.phys, h) else { return };
         if deep <= 0. {
             return;
         }
+        let (id, friction) = (thing(c), c.friction());
+        // What bears it pushes where it touches, and so what stands on a corner tips over and comes to lie flat.
+        let arm = if n.dot(pull) < -0.5 { foot(c.shape(), &pose, n, self.phys.bodies[h].center_of_mass()) } else { Vector::ZERO };
         let part = &self.phys.colliders[other];
         let target = part.parent().filter(|&p| self.phys.bodies[p].is_dynamic());
         // How readily the other gives way to a push. What is still where everything is pulled one way is
@@ -1077,6 +1104,8 @@ impl Bodies {
         });
         self.rubble[i].on = Some(bears(&self.phys.colliders, other, at));
         self.rubble[i].met = self.steps;
+        // However slowly that begins, it does not lie yet.
+        if arm != Vector::ZERO { self.rubble[i].rest.since = self.steps; }
         let body = &mut self.phys.bodies[h];
         // As far as it came in this step it is set back at once; what it lay in already, it is eased out
         // of, a finger's breadth in a step at the most.
@@ -1084,11 +1113,12 @@ impl Bodies {
         let (along, came) = (path - n * path.dot(n), (-path.dot(n)).max(0.));
         let mut back = n * (deep.min(came) + (EASED * (deep - came)).clamp(0., SUNK));
         let (v, mass) = (body.linvel(), body.mass().max(0.05));
-        let closing = -v.dot(n);
+        let (tips, turn) = (arm.cross(n), body.mass_properties().effective_world_inv_inertia);
+        let closing = -(v + body.angvel().cross(arm)).dot(n);
         if closing > 0. {
-            let take = 1. / (mass.recip() + give);
+            let take = 1. / (mass.recip() + tips.dot(turn * tips) + give);
             let impulse = (1. + if closing > 1. { BOUNCE } else { 0. }) * closing * take;
-            let slide = v + n * closing;
+            let slide = v - n * v.dot(n);
             let (grip, slip) = (friction.max(BITES) * impulse, slide.length() * take);
             if slip <= grip {
                 // What holds it there holds it in place: it has not slid in this step either.
@@ -1096,7 +1126,8 @@ impl Bodies {
             }
             let push = n * impulse - slide.normalize_or_zero() * grip.min(slip);
             body.set_linvel(v + push / mass, false);
-            body.set_angvel(body.angvel() * 0.5, false);
+            let keeps = if arm == Vector::ZERO { 0.5 } else { 0.95 };
+            body.set_angvel(body.angvel() * keeps + turn * tips * impulse, false);
             if closing > LANDS {
                 out.push(Touch { a: id, b: thing(&self.phys.colliders[other]), impulse, closing, share: 1., at: at.into(), dir: (-n).into() });
                 if let Some(p) = target {
@@ -2973,7 +3004,7 @@ fn thing(c: &Collider) -> Option<ThingId> {
 
 /// The point of a collider's shape, standing at `pose`, that lies nearest a face looking along `n`.
 fn nearest(c: &Collider, pose: &Pose, n: Vector) -> Vector {
-    c.shape().as_support_map().map_or_else(|| pose.translation - n * c.shape().compute_local_bounding_sphere().radius, |s| s.support_point(pose, -n))
+    furthest(c.shape(), pose, -n)
 }
 
 /// The point of a shape, standing at `pose`, that lies furthest along a way.
@@ -2983,6 +3014,48 @@ fn furthest(shape: &dyn rapier3d::geometry::Shape, pose: &Pose, way: Vector) -> 
     }
     let parts = shape.as_compound().into_iter().flat_map(|c| c.shapes()).map(|(at, s)| furthest(&**s, &(*pose * *at), way));
     parts.max_by(|a, b| a.dot(way).total_cmp(&b.dot(way))).unwrap_or(pose.translation)
+}
+
+/// Where a face that looks along `n` pushes on a shape that stands on it, from `mid`: of all it touches the face with, the
+/// point nearest to under its middle. Zero if its middle is over that: there it stands.
+fn foot(shape: &dyn rapier3d::geometry::Shape, pose: &Pose, n: Vector, mid: Vector) -> Vector {
+    const TOUCHES: f32 = 0.01;
+    let mut feet = Vec::new();
+    corners(shape, pose, n, &mut feet);
+    let low = feet.iter().map(|p| p.dot(n)).fold(f32::INFINITY, f32::min);
+    feet.retain(|p| p.dot(n) < low + TOUCHES);
+    for p in &mut feet { *p -= mid + n * (*p - mid).dot(n); }
+    let mut near = Vector::INFINITY;
+    for (i, &a) in feet.iter().enumerate() {
+        for &b in &feet[i..] {
+            let side = b - a;
+            let p = a + side * (-a.dot(side) / side.length_squared().max(1e-9)).clamp(0., 1.);
+            if p.length_squared() < near.length_squared() { near = p; }
+        }
+    }
+    // Nearest it is only if nothing of the others lies on this side of it: else the middle is between them.
+    let far = near.length_squared();
+    if !far.is_finite() || far < 1e-6 || feet.iter().any(|p| p.dot(near) < far * 0.99) { return Vector::ZERO; }
+    near + n * (low - mid.dot(n))
+}
+
+/// The points of a shape, standing at `pose`, that can touch a face looking along `n`.
+fn corners(shape: &dyn rapier3d::geometry::Shape, pose: &Pose, n: Vector, out: &mut Vec<Vector>) {
+    if let Some(b) = shape.as_cuboid() {
+        let sign = |i: usize, bit: usize| if i & bit == 0 { -1. } else { 1. };
+        out.extend((0..8).map(|i| *pose * (b.half_extents * Vector::new(sign(i, 1), sign(i, 2), sign(i, 4)))));
+    } else if let Some(rod) = shape.as_cylinder() {
+        // Round each end: down along its face, up, and to the sides.
+        let axis = pose.rotation * Vector::Y;
+        let down = (axis * axis.dot(n) - n).try_normalize().unwrap_or(pose.rotation * Vector::X);
+        for end in [-rod.half_height, rod.half_height] {
+            out.extend([down, -down, down.cross(axis), axis.cross(down)].map(|way| pose.translation + axis * end + way * rod.radius));
+        }
+    } else if let Some(hull) = shape.as_shape::<Faceted>() {
+        out.extend(hull.points().iter().map(|&p| *pose * p));
+    } else if let Some(all) = shape.as_compound() {
+        for (at, s) in all.shapes() { corners(&**s, &(*pose * *at), n, out); }
+    }
 }
 
 /// Where the middle of a thing's collider lies from the thing's own middle, along the thing's own axes.

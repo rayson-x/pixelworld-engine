@@ -80,6 +80,9 @@ impl Beds {
 
     pub fn ids(&self) -> impl Iterator<Item = u32> + '_ { self.at.ids() }
 
+    /// By the number of its body, what each that lies has under it.
+    pub fn each(&self) -> impl Iterator<Item = (u32, &[On])> + '_ { self.at.ids().map(|i| (i, &self.all[i as usize].on[..])) }
+
     /// What those that lie press on what stands with.
     pub fn press(&self, out: &mut Vec<Touch>) {
         for i in self.at.ids() { out.extend_from_slice(&self.all[i as usize].press); }

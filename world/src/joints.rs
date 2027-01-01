@@ -56,6 +56,8 @@ pub(crate) struct Flex {
     pub far: f32,
 }
 
+/// Metres from a thing where what it is joined by cannot be in it any more.
+const FRAYS: f32 = 0.06;
 /// A rope is tight when its ends are such a share of its length apart, and slack when they are no further than that.
 const TIGHT: f32 = 0.985;
 const SLACK: f32 = 0.95;
@@ -384,9 +386,18 @@ impl World {
         }
     }
 
+    /// Whether both of these still have something of themselves where they are joined, a place in the frame of the first. A join
+    /// is gone with the material it was in.
+    pub(crate) fn reaches(&self, [a, b]: [ThingId; 2], at: [f32; 3]) -> Option<bool> {
+        let (a, b) = (self.thing(a)?, self.thing(b)?);
+        let at = a.to_world(at);
+        Some([a, b].iter().all(|th| V::from(th.nearest(at)).distance(at.into()) < FRAYS))
+    }
+
     /// Only the most overloaded knot goes first. Once it gives the next one
     /// no longer carries that load.
     pub(crate) fn tension(&mut self) {
+        if let Some(i) = self.joints.list.iter().position(|l| l.soft.is_some() && self.reaches(l.ends, l.at) == Some(false)) { self.snap_knot(i, 0.); }
         let mut worst = 1.;
         let mut snapped = None;
         for (i, l) in self.joints.list.iter().enumerate() {
