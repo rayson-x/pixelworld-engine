@@ -861,13 +861,30 @@ impl World {
         // What is loose is pushed first: all that moves as one is given it once, shared out by weight, and parts where
         // its holds cannot pass it on. Then the knock tries every thing it landed on: what stands is thrown by the knock
         // itself if that tears it loose.
-        let kg = |id: ThingId| self.things.get(id).map_or(0., |th| th.mass().max(0.05));
-        let pushes: Vec<(ThingId, V, V)> = hit.iter().filter_map(|&(id, _, spot, body, heft)| {
-            let body = body?;
-            let lot: f32 = hit.iter().filter(|h| h.3.is_some_and(|b| b.with(&body))).map(|h| kg(h.0)).sum();
-            Some((id, dir * (on(heft) * kg(id) / lot), spot))
-        }).collect();
-        self.shove(&pushes);
+        // Each thing occurs once in this scan. If every moving body has just one part,
+        // the scan itself is the order of the blows. Keep both roundings of the mass share.
+        if hit.iter().all(|h| h.3.is_none_or(|b| self.bodies.alone(b))) {
+            for &(id, _, spot, body, heft) in &hit {
+                let Some(body) = body else { continue };
+                let part = self.things.get(id).unwrap().mass().max(0.05);
+                self.bodies.strike(body, dir * (on(heft) * part / part), spot);
+                self.sync(&[id]);
+            }
+        } else {
+            // Only the parts in reach count. Add their masses in encounter order.
+            let kg = |id: ThingId| self.things.get(id).unwrap().mass().max(0.05);
+            let mut weights = std::collections::HashMap::new();
+            for &(id, _, _, body, _) in &hit {
+                if let Some(body) = body {
+                    *weights.entry(body.key()).or_insert(0_f32) += kg(id);
+                }
+            }
+            let pushes: Vec<(ThingId, V, V)> = hit.iter().filter_map(|&(id, _, spot, body, heft)| {
+                let lot = weights[&body?.key()];
+                Some((id, dir * (on(heft) * kg(id) / lot), spot))
+            }).collect();
+            self.shove(&pushes);
+        }
         let reached = hit.len();
         for (id, _, _, _, heft) in hit {
             let size = on(heft);

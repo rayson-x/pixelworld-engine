@@ -268,3 +268,29 @@ fn a_push_reaches_each_body_once_even_when_parts_are_interleaved() {
         }
     }
 }
+
+/// A distant assembly must not change even the last bit of a neighbouring single body's share.
+/// Choose a non-binary impulse where cancelling the two mass terms would round differently.
+#[test]
+fn a_single_part_keeps_both_roundings_of_its_share() {
+    let run = |radius| {
+        let mut w = World::new(32, 32, 0.5, 71);
+        let a = bar(&mut w, A, 107., 0);
+        let b = bar(&mut w, B, 100., 1);
+        bar(&mut w, [11.8, 8., 5.], 200., 1);
+        bar(&mut w, [12.6, 8., 5.], 150., 1);
+        w.begin();
+        assert_eq!(w.moves_with(b).len(), 3);
+        let kg = w.thing(a).unwrap().mass();
+        let q = (250..1000).map(|i| i as f32 / 1000.).find(|&q| {
+            let rounded = q * kg / kg;
+            rounded != q && rounded * kg.recip() != q * kg.recip()
+        }).unwrap();
+        assert_eq!(w.push(A, radius, [q, 0., 0.]), if radius < 2. { 1 } else { 4 });
+        let state = |w: &World| (w.thing(a).unwrap().vel.map(f32::to_bits), w.spin(a).map(f32::to_bits));
+        let before = state(&w);
+        w.step(STEP);
+        (before, state(&w))
+    };
+    assert_eq!(run(1.), run(10.));
+}
