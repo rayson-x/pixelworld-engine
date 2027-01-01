@@ -1724,6 +1724,7 @@ impl World {
         d.set("soil_wet", g.soil[i].wet(t));
         d.set("soil_temp", g.soil[i].temp);
         d.set("mud", g.mud(t, i));
+        d.set("frozen", g.frozen(t, i));
         d.set("cover", &StringName::from(t.get(g.cover[i].stuff).name.as_str()));
         d.set("cover_thick", g.thick(t, i));
         let (lying, lying_kg, _) = g.litter(t, i);
