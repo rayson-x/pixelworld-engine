@@ -352,6 +352,7 @@ struct Foot {
     stuff: crate::stuff::StuffId,
     water: f32,
     tolerance: f32,
+    cold: bool,
 }
 
 impl Block {
@@ -372,7 +373,7 @@ impl Block {
     fn soil_changed(&self, ground: &Ground) -> bool {
         self.feet.iter().any(|f| {
             let p = &ground.soil[f.cell];
-            p.stuff != f.stuff || (p.water - f.water).abs() > f.tolerance
+            p.stuff != f.stuff || (p.temp < 0.) != f.cold || (p.water - f.water).abs() > f.tolerance
         })
     }
 
@@ -391,7 +392,7 @@ impl Block {
                     let spare = |now: f64, then: f64| SHIFTS - (now - then).abs() / then;
                     let left = spare(joint.stands.pull, joint.tie.slide).min(spare(joint.stands.press, joint.tie.press));
                     let margin = room.min(left.max(0.) as f32) * 0.25;
-                    self.feet.push(Foot { cell, stuff: p.stuff, water: p.water, tolerance: p.water_room(table) * margin });
+                    self.feet.push(Foot { cell, stuff: p.stuff, water: p.water, tolerance: p.water_room(table) * margin, cold: p.temp < 0. });
                 }
             }
         }

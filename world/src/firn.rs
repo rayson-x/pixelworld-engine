@@ -108,6 +108,10 @@ impl World {
         near.sort_by(|a, b| a.1.total_cmp(&b.1));
         for (j, _) in near {
             let Some((_, deep, ..)) = g.glaze(t, j).filter(|p| p.0 == stuff && (g.height[j] - g.height[i]).abs() < 0.2) else { continue };
+            // Where it stands in it already there is no plate to come off.
+            let mut mid = g.center(j);
+            mid[1] = g.height[j] + 0.5 * deep;
+            if crate::V::from(th.nearest(mid)).distance_squared(mid.into()) < 1e-4 { continue; }
             left -= 1000. * s.strong * deep * g.area();
             if left < 0. || lot.len() >= MOST { break; }
             lot.push(j);
