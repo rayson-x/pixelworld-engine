@@ -5,7 +5,7 @@ From the repository root, build once with the lockfile. The default profile has 
 ```sh
 cargo build --locked -p world --example cascade --example crossing
 bin=target/debug/examples/cascade
-for site in pair-still pair pair-transfer still miss screen edge chain transfer loaded loaded-transfer recovery e1 e2 e4 e6 repeat push4096
+for site in pair-still pair pair-transfer still miss screen edge chain transfer loaded loaded-transfer recovery e1 e2 e4 e6 repeat mixed push4096
 do
     PW_THREADS=1 "$bin" "$site" check > "$site.check" || exit 1
 done
@@ -18,6 +18,7 @@ The small and large sites use the built-in materials, seed 7, 96 × 96 half-metr
 * `transfer` and `pair-transfer` add motion collection after steps 80 through 115 inclusive. The caller keeps each actual receipt. After 30 more steps it requests half the balance for a loose iron block, then the rest five steps later. A returned fraction can leave a small balance.
 * `loaded` and `loaded-transfer` add four loose blocks per roof. `recovery` continues the loaded cut for 1,800 steps.
 * `e1`, `e2`, `e4` and `e6` cut that many independent supports in one step. `repeat` cuts the same support six times in order. These actions need not commute.
+* `mixed` interleaves 256 unattached two-part assemblies with 256 single bodies. Five radii exercise partial and full coverage.
 * `push64` through `push4096` are separate scaling probes. The first 30 of 60 steps each have a full-area alternating push on an array of loose wooden boxes. These calls do not measure the cost of taking motion.
 * `crossing` observes a single fast body with a following camera, a departing camera and an intervening save. It uses a separate resident-window configuration. Inspect its positions and returns for gaps in flight.
 
@@ -33,7 +34,7 @@ python3 -B world/examples/cascade/compare.py --steps 600 1.bin 3.bin
 "$bin" transfer export > fixture.txt
 ```
 
-Keep a separate reference executable. Compare two runs of each build, then compare across builds and thread counts. Use 60 for the push sites and 1800 for recovery. The comparator requires the independent expected length, inclusive of the final step, and checks bytes in order from step zero. It also reads gzip files. The export is the initial call record and the input to the [viewport harness](../../../example/bench/README.md).
+Keep a separate reference executable. Compare two runs of each build, then compare across builds and thread counts. Use 60 for the push sites and `mixed` and 1800 for recovery. The comparator requires the independent expected length, inclusive of the final step, and checks bytes in order from step zero. It also reads gzip files. The export is the initial call record and the input to the [viewport harness](../../../example/bench/README.md).
 
 The recorder covers the save format, each resident column, the moving parts, their displayed contacts, connections, blast witness, ordered events, caller balance, inputs and responses. It does not expose all internal work queues, inaccessible solver caches, or unloaded regions. A matching replay is evidence for these observations. For changes in calculation, compare the affected intermediate results directly too.
 

@@ -46,6 +46,31 @@ impl Call {
 
 impl Site {
     pub fn build(name: &str) -> Self {
+        if name == "mixed" {
+            // The upper and lower halves of each assembly are 512 places apart in the scan.
+            // The middle layer moves separately. Partial coverage changes every step.
+            let mut boxes = Vec::new();
+            for (material, y, held) in [("wood", 11.75, true), ("stone", 14., false), ("brick", 12.25, true)] {
+                for i in 0..256 {
+                    let at = [9. + 2. * (i % 16) as f32, y, 9. + 2. * (i / 16) as f32];
+                    boxes.push((material, at, [0.25; 3], held));
+                }
+            }
+            let mut commands = vec![Vec::new(); 60];
+            for (i, batch) in commands.iter_mut().take(30).enumerate() {
+                let radius = [30., 6.9, 15., 0.01, 10.5][i % 5];
+                batch.push(Call {
+                    op: "push",
+                    at: [21., 11.75, 21.],
+                    dir: [0.3, 0.4, 0.],
+                    radius,
+                    amount: 0.5,
+                    share: 0.,
+                    target: None,
+                });
+            }
+            return Self { boxes, commands, columns: 0 };
+        }
         if let Some(n) = name.strip_prefix("push") {
             let n: usize = n.parse().unwrap();
             assert!((1..=4096).contains(&n));

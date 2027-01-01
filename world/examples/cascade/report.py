@@ -22,7 +22,7 @@ def load(path):
                 else:
                     assert len(row) == len(headers[kind]) + 1
                     data[kind].append(dict(zip(headers[kind], row[1:])))
-    expected = 60 if name.startswith("push") else 1800 if name == "recovery" else 600
+    expected = 60 if name.startswith("push") or name == "mixed" else 1800 if name == "recovery" else 600
     assert [int(s["number"]) for s in data["step"]] == list(range(1, expected + 1))
     return name, int(cold), data["call"], data["step"]
 

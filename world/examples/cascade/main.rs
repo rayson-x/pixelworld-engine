@@ -155,6 +155,12 @@ fn main() {
     crew(|| {});
     let mut w = site.world();
     let cold_ns = cold.elapsed().as_nanos();
+    if name == "mixed" {
+        for id in 0..256 {
+            assert_eq!(w.moves_with(id).len(), 2);
+            assert!(w.moves_with(id).contains(&(id + 512)));
+        }
+    }
     if profile {
         world::trace::ask("all").unwrap();
     }
