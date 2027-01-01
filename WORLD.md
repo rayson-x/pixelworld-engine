@@ -302,7 +302,7 @@ w.land_height(at)                       # 那儿的地原来多高，走没走�
 
 世界自己写自己读，存在哪、什么时候存由游戏定（例子 `hand/keep.gd`）：`w.stowed(now) -> PackedByteArray`（正在炸、正在斩的写不下来，先给空的，等它过去；`now` 为真就不等），`w.restore(bytes) -> String`（空串 = 成了，否则说为什么，世界不动）。
 
-写法在 `world/src/stow.rs`：东西连同怎么连着、怎么动一起写，物理库里的身体不写，放回时重建；地只写跟开场不一样的，没人碰过的一块只记天气把它平均弄成什么样。**给东西、地、天加了新字段，它的 struct 带着 `serde::Serialize, serde::Deserialize` 就自己跟着存**；物理库的把手、能重算的加 `#[serde(skip)]`。地面的存法换了，只改 `column` 和 `set_column`。世界里新添一份自己的清单（不在东西、地、天里的），要在 `Rest` 里加一项。放回来的东西头两秒只是重新坐实：互相碰着不算砸（`knocked`），接口照原样算撑得住（`holds.again`）。
+写法在 `world/src/stow.rs`：东西连同怎么连着、怎么动一起写，物理库里的身体不写，放回时重建；地只写跟开场不一样的，没人碰过的一块只记天气把它平均弄成什么样。**给东西、地、天加了新字段，它的 struct 带着 `serde::Serialize, serde::Deserialize` 就自己跟着存**；物理库的把手、能重算的加 `#[serde(skip)]`。地面的存法换了，只改 `column` 和 `set_column`。世界里新添一份自己的清单（不在东西、地、天里的），加在最后的 `More` 里：老存档没有这一项也照样读得开。放回来的东西头两秒只是重新坐实：互相碰着不算砸（`knocked`），接口照原样算撑得住（`holds.again`）。
 
 ## 6. 画面怎么读世界
 
