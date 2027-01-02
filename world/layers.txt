@@ -2,8 +2,8 @@
 # the default. Exceptions after it list the functions in another role.
 # A single routine that still does both jobs has two roles joined by +.
 # Lower a limit here as the last callers move.
-limit upward 72
-limit across 316
+limit upward 227
+limit across 1020
 limit mixed 20
 
 lib                  run

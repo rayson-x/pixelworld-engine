@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Run python3 world/layers.py from the checkout. Add --list for witnesses.
 
-Count each ordered pair of source files once per kind of dependency, not
-once per use. Same-file calls are covered by the separate mixed-file count.
+Count each ordered pair of functions once per kind, even inside a file.
+Closures count towards the function that defines them. After review,
+refresh the witness list with --pairs > world/calls.txt.
 Map the owner of an impl, not the type of its receiver: e.g. an impl World
 in water belongs to water. Compiler MIR includes closure bodies but not
 calls through function pointers, trait objects or writes through fields.
@@ -11,7 +12,6 @@ A new file needs an entry in layers.txt. Move the limit down with its fix.
 import argparse
 import collections
 import json
-import os
 from functools import lru_cache
 from pathlib import Path
 import re
@@ -25,7 +25,7 @@ CHANGES = {"material", "shape"}
 LEVEL = dict(helper=0, stuff=1, state=2, act=4, run=5, test=-1)
 LEVEL.update(dict.fromkeys(MOVES | CHANGES, 3))
 DECL = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:(?:unsafe|const|async)\s+)*(fn|struct|enum)\s+(\w+)", re.M)
-LOCATION = re.compile(r"<impl at (?:.*/)?world/src/([\w/]+)\.rs:")
+LOCATION = re.compile(r"<impl at (?:.*/)?world/src/([\w/]+)\.rs:(\d+):")
 HEADER = re.compile(r"^(?:const )?fn (.*?)\(")
 CALL = re.compile(r"^\s+_\d+ = (.+?)\(.*\) -> ")
 
@@ -72,7 +72,7 @@ def mir():
     output = Path(json.loads(meta)["target_directory"]) / "world-layers.mir"
     subprocess.run(["cargo", "rustc", "--locked", "--quiet", "-p", "world", "--lib", "--",
                     "-Copt-level=0", f"--emit=mir={output}"], check=True, cwd=ROOT,
-                   env={"CARGO_BUILD_JOBS": "4", **os.environ})
+                   stdout=subprocess.DEVNULL)
     return output
 
 
@@ -80,14 +80,29 @@ def dependencies(stream, groups, methods, names):
     # rustc shortens unique paths such as Place::cap and share_heat.
     # Prefer the explicit source path of the impl when one is available.
     @lru_cache(maxsize=None)
+    def source(path):
+        return (HERE / "src" / (path + ".rs")).read_text().splitlines()
+
+    @lru_cache(maxsize=None)
     def resolve(symbol):
         if "::_serde::" in symbol or symbol.startswith(("std::", "core::", "alloc::")):
             return None
         symbol = symbol.split("::{closure", 1)[0]
         origin = LOCATION.search(symbol)
         path = origin[1] if origin else None
-        if ">::" in symbol and "::<impl " in symbol:
-            symbol = symbol.split("::<impl ", 1)[0] + "::" + symbol.split(">::", 1)[1]
+        owner = ""
+        if origin:
+            line = source(path)[int(origin[2]) - 1]
+            impl = re.search(r"\bimpl(?:<[^>]*>)?\s+(?:.*?\s+for\s+)?(?:\w+::)*(\w+)", line)
+            if impl:
+                owner = impl[1]
+            symbol = symbol.split(">::", 1)[-1]
+        elif "::<impl " in symbol:
+            prefix, rest = symbol.split("::<impl ", 1)
+            receiver, _, fn = rest.partition(">::")
+            owner = receiver.split("<", 1)[0].split("::")[-1]
+            symbol = prefix + "::" + fn
+        symbol = re.sub(r"::<[^<>]*>::", "::", symbol)
         parts = symbol.partition("::<")[0].split("::")
         if not path:
             for i in range(len(parts) - 1, 0, -1):
@@ -100,7 +115,10 @@ def dependencies(stream, groups, methods, names):
         if path not in groups:
             return None
         fn = parts[-1]
-        return path, fn, methods.get((path, fn), {groups[path]})
+        if not owner and len(parts) > 1 and parts[-2][:1].isupper():
+            owner = parts[-2]
+        label = f"{owner}::{fn}" if owner else fn
+        return path, label, methods.get((path, fn), {groups[path]})
 
     caller = None
     links = {"upward": {}, "across": {}}
@@ -123,7 +141,7 @@ def dependencies(stream, groups, methods, names):
         if not call:
             continue
         target = resolve(call[1])
-        if not target or target[0] == caller[0]:
+        if not target or target[:2] == caller[:2]:
             continue
         edges += 1
         for a in caller[2]:
@@ -134,7 +152,7 @@ def dependencies(stream, groups, methods, names):
                     kind = "across"
                 else:
                     continue
-                edge = (caller[0], target[0])
+                edge = (caller[:2], target[:2])
                 example = f"{caller[0]}::{caller[1]} ({a}) -> {target[0]}::{target[1]} ({b})"
                 links[kind][edge] = min(links[kind].get(edge, example), example)
     missing = {path for path, group in groups.items() if group != "test" and path not in seen}
@@ -147,18 +165,26 @@ def dependencies(stream, groups, methods, names):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--list", action="store_true", help="show a caller and callee for each file pair")
+    parser.add_argument("--list", action="store_true", help="show all classified function pairs")
+    parser.add_argument("--pairs", action="store_true", help="print a sorted inventory for review")
     args = parser.parse_args()
     limits, groups, methods, names = entries()
     with mir().open(encoding="utf-8") as stream:
         found = dependencies(stream, groups, methods, names)
+    if args.pairs:
+        for kind, links in found.items():
+            for line in sorted(links.values()):
+                print(kind, line)
+        return 0
+    previous = set((HERE / "calls.txt").read_text().splitlines())
     failed = False
     for kind, links in found.items():
         over = len(links) > limits[kind]
         print(f"{kind:8} {len(links):4}  limit {limits[kind]:4}  {'increased' if over else 'ok'}")
         if args.list or over:
             for example in sorted(links.values()):
-                print("  ", example)
+                if args.list or f"{kind} {example}" not in previous:
+                    print("  ", example)
         failed |= over
     return int(failed)
 
