@@ -5,6 +5,16 @@
 limit upward 227
 limit across 1020
 limit mixed 20
+limit gravity 74
+limit warmth 31
+limit unsaved 12
+limit things 11
+limit ground 11
+limit bodies 11
+limit holds 10
+limit air 7
+limit gas 7
+limit spray 7
 
 lib                  run
 building             run

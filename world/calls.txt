@@ -1265,3 +1265,184 @@ mixed springs.rs: force, shape
 mixed terrain.rs: liquid, shape
 mixed touch.rs: heat, material, wet
 mixed vessel.rs: liquid, material
+gravity aero::Thing::gust
+gravity aero::Thing::gust (2)
+gravity air::Air::draft_at
+gravity bearing::World::pressure
+gravity bearing::World::seated
+gravity bedding::Block::balance
+gravity bedding::Block::balance (2)
+gravity bedding::World::balance
+gravity bodies/beds::Bodies::bed
+gravity bodies/beds::Bodies::stirs
+gravity bodies::Bodies::field_work
+gravity bodies::Bodies::keep_out
+gravity bodies::Bodies::new
+gravity bodies::Bodies::rest
+gravity bodies::Bodies::rest_together
+gravity bodies::Bodies::step
+gravity bodies::Bodies::step (2)
+gravity bodies::Bodies::strain
+gravity bodies::Bodies::strain (2)
+gravity bodies::Bodies::topple
+gravity bodies::Bodies::topple (2)
+gravity bodies::Room::filter_contact_pair
+gravity bodies::Went::still
+gravity bodies::Went::still (2)
+gravity bodies::the_ground_gives_a_landing_bar_nothing
+gravity bows::World::fold
+gravity breaks::World::carry
+gravity breaks::World::motion
+gravity clods::G
+gravity crater::G
+gravity drift::World::lift_drift
+gravity drift::World::snows
+gravity drift::World::tread
+gravity drift::World::tread (2)
+gravity flights::World::gathers
+gravity folk::G
+gravity gas::Gas::flow
+gravity gas::Gas::flow (2)
+gravity giant::World::ploughs
+gravity heaps::G
+gravity heard::waters
+gravity hollows::runs
+gravity isle::G
+gravity jolt::Holds::shake_block
+gravity jolt::World::hang
+gravity lodging::G
+gravity place::Place::borne
+gravity spray::World::crumb
+gravity spray::World::flight
+gravity spray::World::lift_liquid
+gravity spray::World::make_room
+gravity spray::World::spill
+gravity springs::World::look_for_masts
+gravity springs::World::take_apart
+gravity stuff::Stuff::falls
+gravity terrain::G
+gravity touch::World::run_off
+gravity touch::World::run_off (2)
+gravity touch::World::steep
+gravity touch::World::things_meet
+gravity touch::World::things_meet (2)
+gravity vessel::Sway::default
+gravity vessel::World::swing
+gravity wafts::Wafts::bears
+gravity wafts::Wafts::bears (2)
+gravity wafts::World::lift_litter
+gravity water/four::solve
+gravity water::Pull::of
+gravity water::Pull::of (2)
+gravity water::Pull::of (3)
+gravity water::Water::drive
+gravity water::Water::drive (2)
+gravity water::Water::drive (3)
+gravity weigh::G
+warmth air::Air::exchange
+warmth air::Air::meet
+warmth brands::Spray::lights
+warmth building::World::admit
+warmth cells/bend::World::bend_one
+warmth charge::Current::step
+warmth coats::Thing::coat_turns
+warmth coats::Thing::coats
+warmth folk::World::catches
+warmth folk::World::folk
+warmth ground::Ground::heap
+warmth ground::Ground::meet
+warmth ground::Ground::pour
+warmth melts::Ground::cools
+warmth melts::Ground::fire_runs
+warmth melts::Ground::flares
+warmth melts::Ground::slakes_down
+warmth melts::World::in_the_heat
+warmth melts::slakes
+warmth opening::Opening::open
+warmth palm::skins
+warmth shine::World::dim
+warmth shine::World::touched_by
+warmth sky::World::climate_set
+warmth stow::World::weather
+warmth strewn::World::gather
+warmth terrain::Ground::lay_on
+warmth terrain::Ground::steep_skin
+warmth vast::World::catch_up
+warmth vessel::Thing::sets
+warmth water::Water::move_on
+unsaved cells::Cells.collider
+unsaved clouds::Clouds.snows
+unsaved folk::Somebody.joints
+unsaved folk::Somebody.surface
+unsaved hull::Hull.seen
+unsaved joints::Link.joint
+unsaved things::Thing.body
+unsaved things::Thing.chill
+unsaved things::Thing.coat
+unsaved things::Thing.covered
+unsaved things::Thing.firm
+unsaved things::Thing.skin
+things act
+things body
+things electric
+things force
+things heat
+things liquid
+things material
+things run
+things shape
+things wet
+things wind
+ground act
+ground body
+ground electric
+ground force
+ground heat
+ground liquid
+ground material
+ground run
+ground shape
+ground wet
+ground wind
+bodies act
+bodies body
+bodies electric
+bodies force
+bodies heat
+bodies liquid
+bodies material
+bodies run
+bodies shape
+bodies wet
+bodies wind
+holds act
+holds body
+holds electric
+holds force
+holds heat
+holds liquid
+holds material
+holds run
+holds shape
+holds wet
+air act
+air heat
+air liquid
+air material
+air run
+air wet
+air wind
+gas electric
+gas heat
+gas liquid
+gas material
+gas run
+gas wet
+gas wind
+spray heat
+spray liquid
+spray material
+spray run
+spray shape
+spray wet
+spray wind
